@@ -32,6 +32,19 @@ in
 
           services.libinput.touchpad.disableWhileTyping = true;
 
+          # The 7040 firmware has no S3 ("deep"), only s2idle, which reaches
+          # hardware sleep fine but still drains the battery over a night or a
+          # weekend in a bag. On battery, closing the lid suspends and
+          # hibernates to swap (larger than RAM) after 15 minutes; on AC it only
+          # suspends. The swap is named so the initrd resumes from it without
+          # relying on the HibernateLocation EFI variable.
+          boot.resumeDevice = "/dev/disk/by-uuid/f4255621-4c0b-46d2-9c61-137acab7266b";
+          services.logind.settings.Login = {
+            HandleLidSwitch = "suspend-then-hibernate";
+            HandleLidSwitchExternalPower = "suspend";
+          };
+          systemd.sleep.settings.Sleep.HibernateDelaySec = "15min";
+
           # fprintd is enabled by nixos-hardware. SDDM authenticates through the
           # `login` stack, where pam_fprintd runs before pam_unix and blocks on the
           # sensor after a password is typed. Keep login password-only (the password
