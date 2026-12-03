@@ -237,9 +237,10 @@ in
       };
 
       # `valaxor <gh args>`: run gh as the App (valaxor[bot]) on the current
-      # repo, or GH_REPO, with an installation token limited to issues on that
-      # repo alone (planning: issues, labels, milestones, sub-issues; no code,
-      # PRs or workflows). The App key is decrypted with the caller's own age identity
+      # repo, or GH_REPO, with an installation token limited to issues and pull
+      # requests on that repo alone (issues, labels, milestones, sub-issues; PR
+      # comments, reviews, edits; no code or workflows, so it can't push or
+      # merge). The App key is decrypted with the caller's own age identity
       # (they are a recipient of github-agent.age) and never touches disk.
       valaxor = pkgs.writeShellApplication {
         name = "valaxor";
@@ -276,7 +277,7 @@ in
           }
           id=$(api "$signing.$sig" "https://api.github.com/repos/$repo/installation" | jq -r .id)
           token=$(api "$signing.$sig" -X POST \
-            -d "$(jq -cn --arg r "''${repo#*/}" '{repositories: [$r], permissions: {issues: "write"}}')" \
+            -d "$(jq -cn --arg r "''${repo#*/}" '{repositories: [$r], permissions: {issues: "write", pull_requests: "write"}}')" \
             "https://api.github.com/app/installations/$id/access_tokens" | jq -r .token)
 
           export GH_TOKEN=$token GH_REPO=$repo

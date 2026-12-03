@@ -155,8 +155,9 @@ of a large Rust repo has to fit in that.
   latest one live, or replays a finished one. Press q to quit.
 - **Acting as the App yourself:** `valaxor <gh args>` runs gh as
   `valaxor[bot]` on the current repo (or `GH_REPO`), with a token that only
-  covers issues on that repo (labels, milestones and sub-issues included; no
-  code, PRs or workflows). It decrypts `github-agent.age` with your own age identity
+  covers issues and pull requests on that repo (labels, milestones,
+  sub-issues, PR comments, reviews and edits; no code or workflows, so it
+  can't push or merge). It decrypts `github-agent.age` with your own age identity
   (`VALAXOR_IDENTITY`, default `~/.ssh/id_ed25519`).
 - **Logs:** `/var/log/github-agent.{log,err}` and
   `/var/log/github-agent-funnel.log`.
