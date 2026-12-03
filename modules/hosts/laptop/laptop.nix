@@ -12,7 +12,12 @@ in
   flake.nixosConfigurations.Alvaro-Laptop = inputs.nixpkgs.lib.nixosSystem {
     modules = [
       (
-        { config, ... }:
+        {
+          config,
+          lib,
+          pkgs,
+          ...
+        }:
         {
           imports = with self.modules.nixos; [
             desktop
@@ -35,7 +40,7 @@ in
           # The 7040 firmware has no S3 ("deep"), only s2idle, which reaches
           # hardware sleep fine but still drains the battery over a night or a
           # weekend in a bag. On battery, closing the lid suspends and
-          # hibernates to swap (larger than RAM) after 15 minutes; on AC it only
+          # hibernates to swap (larger than RAM) after an hour; on AC it only
           # suspends. The swap is named so the initrd resumes from it without
           # relying on the HibernateLocation EFI variable.
           boot.resumeDevice = "/dev/disk/by-uuid/f4255621-4c0b-46d2-9c61-137acab7266b";
@@ -43,7 +48,30 @@ in
             HandleLidSwitch = "suspend-then-hibernate";
             HandleLidSwitchExternalPower = "suspend";
           };
-          systemd.sleep.settings.Sleep.HibernateDelaySec = "15min";
+          systemd.sleep.settings.Sleep.HibernateDelaySec = "1h";
+          # An image only resumes under the kernel that wrote it, but auto-upgrade
+          # (operation "boot") and `nh os boot` make a newer generation, often with
+          # a newer kernel, the default entry while the old one keeps running.
+          # Waking from hibernation then booted that entry, failed to resume and
+          # started fresh. Boot the running entry once after hibernating, and
+          # drop the one-shot again if the machine wakes before it hibernates.
+          environment.etc."systemd/system-sleep/boot-current-entry".source = lib.getExe (
+            pkgs.writeShellApplication {
+              name = "boot-current-entry";
+              runtimeInputs = [ config.systemd.package ];
+              text = ''
+                case "$2" in
+                  hibernate | suspend-then-hibernate | hybrid-sleep)
+                    if [ "$1" = pre ]; then
+                      bootctl set-oneshot @current
+                    else
+                      bootctl set-oneshot ""
+                    fi
+                    ;;
+                esac
+              '';
+            }
+          );
 
           # fprintd is enabled by nixos-hardware. SDDM authenticates through the
           # `login` stack, where pam_fprintd runs before pam_unix and blocks on the
