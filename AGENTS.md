@@ -163,8 +163,8 @@ which publishes a module for each platform it touches through flake-parts'
   evaluates an aspect once however many roles, aspects and hosts import it.
   Aspect files never set a `key`.
 - **Dependencies**: an aspect imports what it needs or is always used with.
-  `hyprland` imports the terminal, browser, Herdr, lock screen, OSD,
-  notification centre and clipboard history its keybinds drive; `waybar`
+  `hyprland` imports the terminal, browser, lock screen, OSD, notification
+  centre and clipboard history its keybinds drive; `waybar`
   imports `swaync` and `wlogout`, `swaync` imports `wlogout`; Pi services
   import `caddy` and `dashboard` to contribute to them; qbittorrent, slskd,
   arr and explo import `vpn` (they only ever run confined), explo imports
@@ -173,10 +173,10 @@ which publishes a module for each platform it touches through flake-parts'
   in `modules/desktop/hyprland/`, `<tool>-hyprland.nix`, so the tool works
   under any compositor and `hyprland` knows only what its keybinds launch.
   `swaync-hyprland` (night light, screenshot), `wlogout-hyprland` (centering
-  on the focused output), `waybar-hyprland` (workspaces, submap, layout) and
-  `herdr-hyprland` (the herdr workspace's highlight) each import their tool
-  and `hyprland`; the `linux-desktop` role imports them. Nothing imports an
-  integration back: an import cycle never finishes evaluating.
+  on the focused output) and `waybar-hyprland` (workspaces, submap, layout)
+  each import their tool and `hyprland`; the `linux-desktop` role imports
+  them. Nothing imports an integration back: an import cycle never finishes
+  evaluating.
 - **Optional integrations** are their own small aspect that imports both
   sides and wires them together, and a host includes it. No aspect checks
   whether another is present (no `options ? x`, no
@@ -318,14 +318,14 @@ live in the `bind` section of the same file.
 Overlays in `overlays/` patch a specific nixpkgs version and `throw` with a
 reminder when the version changes; some aspects carry an `assertions` entry
 that fires when an upstream fix lands (see `codex.nix`, `anki.nix`,
-`herdr.nix`, `avahi.nix`). When one of these fires after a flake update, do
-what the message says (check upstream, then remove the patch or assertion);
+`avahi.nix`). When one of these fires after a flake update, do what the
+message says (check upstream, then remove the patch or assertion);
 don't silence it.
 
 `nixos-raspberrypi` and `hyprland` deliberately don't follow `nixpkgs` so
 their binary caches hit.
 The Pi's system runs the stable nixpkgs `nixos-raspberrypi` pins while its home
-config uses unstable (stable lacks claude-code, hunk, herdr-core).
+config uses unstable (stable lacks claude-code, hunk).
 
 ## Secrets
 

@@ -52,7 +52,6 @@ in
         git
         grex
         helix
-        herdr
         hunk
         jq
         lazygit

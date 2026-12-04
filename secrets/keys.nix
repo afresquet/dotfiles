@@ -18,7 +18,6 @@
   alvaroPhone = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBKDL0xpENguv/qT2Pz8OFwBBqm0R9UHiWGO6MUCMSfxqCD8cFuPCEr5FOewueJfb8DtKJ7VYPdmWTkbYzn9DcXY= afresquet@phone";
   # The Rex iOS app's own key, for its ssh:// hosts.
   rexPhone = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBOhSiT80xn1ynSGmDyOUpR7gvsO/xmhKJajx249v54oyLknp/xEfgYosx/q5u8pC1iUte0HwrrMpOIDLmuwpb8o= rex@iPhone";
-  heeler = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDYwf4cfRjbljw240m+QARfPcMwHKIy8Oo6VTQ6RQyx6 heeler";
 
   # Host keys — contents of /etc/ssh/ssh_host_ed25519_key.pub on each box.
   alvaroDesktopHost = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDN3fAAWJ0exzIxDA/Gwu9erAqXMbsCfG7CUEmytEyIL root@nixos";

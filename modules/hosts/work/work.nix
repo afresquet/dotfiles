@@ -35,7 +35,6 @@
             {
               imports = with self.modules.homeManager; [
                 desktop
-                herdr-desktop
               ];
 
               home.username = self.darwinConfigurations.mac-afresquet.config.system.primaryUser;

@@ -1,6 +1,6 @@
 # Home-Server: the Raspberry Pi 5. Its system runs the stable nixpkgs that
 # nixos-raspberrypi pins (for its binary cache); its home config uses unstable,
-# which has packages stable lacks (claude-code, hunk, herdr-core).
+# which has packages stable lacks (claude-code, hunk).
 {
   inputs,
   self,
@@ -43,12 +43,6 @@ in
           system.primaryUser = "pi";
 
           bluetooth.xboxController.enable = false;
-          gitServer = {
-            # Heeler only needs terminal access, not repo admin.
-            adminKeys =
-              lib.remove keys.heeler
-                config.users.users.${config.system.primaryUser}.openssh.authorizedKeys.keys;
-          };
           agentTelegram.secretFile = ../../../secrets/agent-telegram-home-server.age;
           # The harvest project (fresquet-harvest-system), substituted by the Mac
           # mini. Public: only the tailnet reaches Attic, so pulls need no token.
@@ -259,7 +253,6 @@ in
               alvarosMacMini
               alvaroPhone
               rexPhone
-              heeler
             ];
           };
 

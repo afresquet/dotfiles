@@ -36,7 +36,6 @@ in
             alvaroLaptop
             alvaroPhone
             rexPhone
-            heeler
           ];
 
           agentTelegram.secretFile = ../../../secrets/agent-telegram-mac-mini.age;

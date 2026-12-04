@@ -29,7 +29,6 @@ in
             alvarosMacMini
             alvaroPhone
             rexPhone
-            heeler
           ];
 
           boot.initrd.kernelModules = [ "amdgpu" ];
@@ -120,7 +119,6 @@ in
                   "obsidian"
                   "steam"
                   "bambu-studio"
-                  "herdr"
                 ]
                 // onMonitor 1 [
                   "discord"

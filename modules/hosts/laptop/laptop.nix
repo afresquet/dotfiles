@@ -33,7 +33,6 @@ in
             alvarosMacMini
             alvaroPhone
             rexPhone
-            heeler
           ];
 
           services.libinput.touchpad.disableWhileTyping = true;

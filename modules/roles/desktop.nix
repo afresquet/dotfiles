@@ -167,7 +167,6 @@ in
         swaync-hyprland
         wlogout-hyprland
         waybar-hyprland
-        herdr-hyprland
         auto-upgrade
       ];
 
