@@ -97,10 +97,14 @@ jobs:
         with:
           patch: ${{ inputs.patch }}
 
+      # --keep-going and a timeout below the job's leave the push below
+      # whatever did build when something fails or the build runs out of time,
+      # so a retry downloads it instead of building it again.
       - name: Build
         id: build
+        timeout-minutes: 240
         run: |
-          out=$(nix build --no-link --print-out-paths '${{ matrix.installable }}')
+          out=$(nix build --no-link --keep-going --print-out-paths '${{ matrix.installable }}')
           echo "$out"
           echo "out=$out" >> "$GITHUB_OUTPUT"
 
@@ -109,15 +113,32 @@ jobs:
       # CACHIX_CACHE variable and CACHIX_AUTH_TOKEN secret are set. Only the
       # paths none of the target machine's own substituters serves are
       # pushed (see cachix-push.sh). Never from a pull request: its code
-      # isn't merged.
+      # isn't merged. After a failed build or a timeout, the outputs of every
+      # derivation in the configuration's closure that did get built are
+      # pushed instead.
       - name: Push to Cachix
-        if: vars.CACHIX_CACHE != '' && github.event_name != 'pull_request'
+        if: >-
+          !cancelled() && vars.CACHIX_CACHE != '' && github.event_name != 'pull_request'
+          && (steps.build.outcome == 'success' || steps.build.outcome == 'failure')
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          CACHE: ${{ vars.CACHIX_CACHE }}
           SUBSTITUTERS: ${{ join(matrix.substituters, ' ') }}
+          INSTALLABLE: ${{ matrix.installable }}
+          OUTCOME: ${{ steps.build.outcome }}
+          OUT: ${{ steps.build.outputs.out }}
         run: |
           read -ra substituters <<<"$SUBSTITUTERS"
-          .github/scripts/cachix-push.sh '${{ vars.CACHIX_CACHE }}' '${{ steps.build.outputs.out }}' "${substituters[@]}"
+          if [ "$OUTCOME" = success ]; then
+            paths=$OUT
+          else
+            drv=$(nix path-info --derivation "$INSTALLABLE")
+            outs=$(nix-store --query --requisites "$drv" | grep '\.drv$' |
+              xargs -r nix-store --query --outputs | sort -u)
+            invalid=$(xargs -r nix-store --check-validity --print-invalid <<<"$outs" | sort)
+            paths=$(comm -23 <(printf '%s\n' "$outs") <(printf '%s\n' "$invalid"))
+          fi
+          .github/scripts/cachix-push.sh "$CACHE" "${substituters[@]}" <<<"$paths"
 
   # Only for pushes to main: when called, flake-update reports on the whole
   # run, and a pull request's result shows on the PR.

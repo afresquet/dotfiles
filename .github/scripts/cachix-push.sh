@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Usage: cachix-push.sh [--dry-run] <cache> <store path> <substituter>...
+# Usage: cachix-push.sh [--dry-run] <cache> <substituter>... < <store paths>
 #
-# Pushes the closure of <store path> to the Cachix cache <cache>, leaving out
-# every path one of the target machine's own <substituter>s already serves
-# (build-matrix.sh evaluates them per configuration): that machine downloads
-# those from there, and copies of the Pi's kernel and firmware
-# (nixos-raspberrypi) or of nix-community's packages would otherwise fill the
-# free plan's 5 GB. A path only another host's cache has is still pushed, so
+# Pushes the closure of the store paths read from stdin, one per line, to the
+# Cachix cache <cache>, leaving out every path one of the target machine's own
+# <substituter>s already serves (build-matrix.sh evaluates them per
+# configuration): that machine downloads those from there, and copies of the
+# Pi's kernel and firmware (nixos-raspberrypi) or of nix-community's packages
+# would otherwise fill the free plan's 5 GB. A path only another host's cache has is still pushed, so
 # the Macs, which lack nix-community, get it from <cache>.
 #
 # `cachix push` always pushes a whole closure, leaving out only what the
@@ -14,6 +14,10 @@
 # `.#cachix-omit-deps` (pkgs/cachix-omit-deps) one by one. Needs
 # CACHIX_AUTH_TOKEN, except with --dry-run, which prints the paths it would
 # push instead.
+#
+# The paths come on stdin rather than as arguments because, after a failed
+# build, build.yml passes every output it did build, which can outgrow the
+# argument list.
 set -euo pipefail
 
 dry_run=false
@@ -21,15 +25,21 @@ if [ "${1:-}" = --dry-run ]; then
   dry_run=true
   shift
 fi
-cache=$1 out=$2
-substituters=("${@:3}")
+cache=$1
+substituters=("${@:2}")
 if [ ${#substituters[@]} -eq 0 ]; then
   echo "no substituters given" >&2
   exit 1
 fi
 
+paths=$(grep . || true)
+if [ -z "$paths" ]; then
+  echo "no store paths given" >&2
+  exit 1
+fi
+
 # "<path> <nar size>" per line.
-closure=$(nix path-info --recursive --size "$out" | awk '{ print $1, $2 }')
+closure=$(nix path-info --stdin --recursive --size <<<"$paths" | awk '{ print $1, $2 }')
 missing=$(cut -d' ' -f1 <<<"$closure")
 for url in "${substituters[@]}"; do
   [ "$url" = "https://$cache.cachix.org" ] && continue
