@@ -14,6 +14,7 @@ in
       cachix
       avahi
       bluetooth
+      nushell
       ssh
       tailscale
     ];

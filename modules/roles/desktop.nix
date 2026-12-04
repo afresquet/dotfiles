@@ -86,7 +86,6 @@ in
           "dialout"
           "uinput"
         ];
-        shell = pkgs.nushell;
         # Throwaway first-boot password, so a fresh install can log in at SDDM
         # (nixos-install only sets root's). Applies only when the user is
         # created; change it with `passwd` right after.

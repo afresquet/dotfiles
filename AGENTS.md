@@ -165,11 +165,10 @@ which publishes a module for each platform it touches through flake-parts'
 - **Dependencies**: an aspect imports what it needs or is always used with.
   `hyprland` imports the terminal, browser, Herdr, lock screen, OSD,
   notification centre and clipboard history its keybinds drive; `waybar`
-  imports `swaync` and `wlogout`, `swaync` imports `wlogout`; `bash` and
-  `zsh` import `nushell`, which they hand off to; Pi services import `caddy`
-  and `dashboard` to contribute to them; qbittorrent, slskd, arr and explo
-  import `vpn` (they only ever run confined), explo imports `slskd` and arr
-  imports `qbittorrent`.
+  imports `swaync` and `wlogout`, `swaync` imports `wlogout`; Pi services
+  import `caddy` and `dashboard` to contribute to them; qbittorrent, slskd,
+  arr and explo import `vpn` (they only ever run confined), explo imports
+  `slskd` and arr imports `qbittorrent`.
 - **Compositor-specific parts** of a desktop tool are an integration (below)
   in `modules/desktop/hyprland/`, `<tool>-hyprland.nix`, so the tool works
   under any compositor and `hyprland` knows only what its keybinds launch.
@@ -216,10 +215,10 @@ which publishes a module for each platform it touches through flake-parts'
 
 | Aspect | Imports | Used by |
 |--------|---------|---------|
-| `nixos.base` | allowed-unfree, primary-user, auto-upgrade, cachix, avahi, bluetooth, ssh, tailscale; the overlays | every NixOS host |
+| `nixos.base` | allowed-unfree, primary-user, auto-upgrade, cachix, avahi, bluetooth, nushell, ssh, tailscale; the overlays | every NixOS host |
 | `nixos.desktop` | `base`, GUI programs, gaming, audio, SDDM, Hyprland, ... | desktop, laptop |
 | `nixos.server` | `base`, pihole, caddy, dashboard, monitoring | the Pi (its apps are listed in its host file) |
-| `darwin.base` | Determinate Nix and its shared settings, cachix, the overlays, stateVersion and platform | both Macs |
+| `darwin.base` | Determinate Nix and its shared settings, cachix, nushell, the overlays, stateVersion and platform | both Macs |
 | `homeManager.base` | terminal tooling, shells, dotfiles-sync | every home, the Pi included |
 | `homeManager.desktop` | `base`, Stylix, alacritty, kitty, insomnia | every graphical home, Macs included |
 | `homeManager.linux-desktop` | `desktop`, Hyprland and its programs, auto-upgrade | desktop, laptop |
@@ -351,9 +350,12 @@ holds public keys only; aspects and hosts read them as `config.meta.keys`.
 - Home-manager is standalone everywhere (not the NixOS module). It
   instantiates nixpkgs itself, which is why NixOS and home-manager keep
   separate unfree lists.
-- The Pi's login shell is bash (for ssh tooling) and hands off to nushell
-  interactively; the Macs do the same from zsh. Keep the handoff in the
-  `bash` and `zsh` aspects intact when touching shells.
+- Nushell is every machine's login shell (`nixos.nushell`; on the Macs
+  `darwin.nushell` only lists it in /etc/shells and the user ran `chsh`,
+  because nix-darwin sets shells only for `knownUsers`). Nothing hands off
+  from bash or zsh: Rex starts the login shell in its panes and resumes
+  programs through it, which an exec'ing startup file breaks. Ghostty uses
+  `ssh-env`, not `ssh-terminfo`, whose remote script is POSIX shell.
 - `modules/hosts/home-server/README.md` is the post-install runbook for the
   Pi's services, including the VPN namespace addressing rules. Read it before
   changing a Pi service aspect that touches networking.

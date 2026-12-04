@@ -17,6 +17,7 @@ in
     imports = [
       inputs.determinate.darwinModules.default
       self.modules.darwin.cachix
+      self.modules.darwin.nushell
       self.modules.darwin.rex
     ];
 

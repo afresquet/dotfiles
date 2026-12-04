@@ -5,15 +5,15 @@
 
       settings = {
         window-decoration = false;
-        # Ship xterm-ghostty terminfo to remote hosts over SSH so less/tmux/
-        # nvim don't complain about a missing terminal entry. Ghostty's shell
-        # integration wraps `ssh`, runs `infocmp` locally, and pipes `tic`
-        # on the remote into ~/.terminfo on first connect.
+        # Over SSH, use TERM=xterm-256color so less/tmux/nvim on hosts without
+        # the xterm-ghostty entry don't complain. Not `ssh-terminfo`: it
+        # installs the entry by running a POSIX shell script on the remote,
+        # which every host's login shell (nushell) can't parse.
         #
         # Parser is additive (parsePackedStruct in ghostty's src/cli/args.zig
-        # starts from struct defaults), so naming just `ssh-terminfo` keeps
+        # starts from struct defaults), so naming just `ssh-env` keeps
         # cursor/title/path defaults on. Use `no-X` to disable individual flags.
-        shell-integration-features = "ssh-terminfo";
+        shell-integration-features = "ssh-env";
       };
     };
   };

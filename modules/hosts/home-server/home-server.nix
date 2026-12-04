@@ -249,10 +249,9 @@ in
               "networkmanager"
             ];
             description = "Pi";
-            # Login shell is bash so ssh-driven tooling (e.g. Ghostty's ssh-terminfo
-            # wrapper, which sends bash syntax to the remote) parses correctly.
-            # Interactive sessions hand off to nushell via bash's initExtra.
-            shell = pkgs.bash;
+            # The nushell the home config (unstable) is written for, not the
+            # system's stable one, which can lag behind its config syntax.
+            shell = lib.mkForce self.homeConfigurations."pi@Home-Server".config.programs.nushell.package;
             openssh.authorizedKeys.keys = with keys; [
               afresquet
               alvaroDesktop
