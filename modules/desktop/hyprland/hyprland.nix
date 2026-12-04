@@ -21,6 +21,7 @@ in
         self.modules.homeManager.swayosd
         self.modules.homeManager.zen-browser
         self.modules.homeManager.ghostty
+        self.modules.homeManager.rex-rune
       ];
 
       options.hyprland = {
@@ -88,6 +89,7 @@ in
             twitter.icon = "";
             music.icon = "󰝚";
             bambu-studio.icon = "";
+            rex.icon = "󱙺";
           };
         }
 
@@ -139,6 +141,7 @@ in
                 twitter = webApp "X";
                 music = webApp "Apple Music";
                 bambu-studio = lib.getExe pkgs.bambu-studio;
+                rex = lib.getExe config.rexRune.package;
 
                 rofi = lib.getExe config.programs.rofi.package;
                 launcher = "${rofi} -show drun";
@@ -220,10 +223,12 @@ in
                   "SUPER + B" = "Browser";
                   "SUPER + T" = "Terminal";
                   "SUPER + M" = "Music";
+                  "SUPER + C" = "Rex Rune";
                   "SUPER + O" = "Open… (then a letter)";
                   "SUPER + SHIFT + B" = "Move window to browser";
                   "SUPER + SHIFT + T" = "Move window to terminal";
                   "SUPER + SHIFT + M" = "Move window to music";
+                  "SUPER + SHIFT + C" = "Move window to Rex Rune";
                   "SUPER + Q" = "Close window";
                   "SUPER + V" = "Toggle floating";
                   "SUPER + F" = "Toggle fullscreen";
@@ -614,12 +619,14 @@ in
                     (mkBind "SUPER + B" (wsFocus "browser" browser))
                     (mkBind "SUPER + T" (wsFocus "terminal" terminal))
                     (mkBind "SUPER + M" (wsFocus "music" music))
+                    (mkBind "SUPER + C" (wsFocus "rex" rex))
                     (mkBind "SUPER + O" ''hl.dsp.submap("open")'')
 
                     # Move active window to daily workspaces
                     (mkBind "SUPER + SHIFT + B" (wsMove "browser"))
                     (mkBind "SUPER + SHIFT + T" (wsMove "terminal"))
                     (mkBind "SUPER + SHIFT + M" (wsMove "music"))
+                    (mkBind "SUPER + SHIFT + C" (wsMove "rex"))
 
                     # Window actions
                     (mkBind "SUPER + Q" "hl.dsp.window.close()")

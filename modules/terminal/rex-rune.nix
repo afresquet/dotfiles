@@ -11,10 +11,22 @@
   };
 
   flake.modules.homeManager.rex-rune =
-    { pkgs, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     {
       imports = [ self.modules.homeManager.rex ];
 
-      home.packages = [ inputs.rex-rune.packages.${pkgs.stdenv.hostPlatform.system}.default ];
+      options.rexRune.package = lib.mkOption {
+        type = lib.types.package;
+        default = inputs.rex-rune.packages.${pkgs.stdenv.hostPlatform.system}.default;
+        readOnly = true;
+        internal = true;
+      };
+
+      config.home.packages = [ config.rexRune.package ];
     };
 }

@@ -152,7 +152,6 @@ in
         librepods
         firefoxpwa
         ghostty
-        rex-rune
         obs-studio
         remmina
         rofi

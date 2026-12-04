@@ -119,6 +119,7 @@ in
                   "obsidian"
                   "steam"
                   "bambu-studio"
+                  "rex"
                 ]
                 // onMonitor 1 [
                   "discord"
