@@ -1,8 +1,7 @@
 # dotfiles
 
 Nix flake for every machine I use: two NixOS desktops, a Raspberry Pi
-home server, a headless Mac mini on nix-darwin, and a work MacBook that
-only gets home-manager.
+home server, a headless Mac mini and a work MacBook, both on nix-darwin.
 
 | Host | Platform | System config | Home config |
 |------|----------|---------------|-------------|
@@ -42,7 +41,8 @@ and `flake.nix` only lists inputs.
   config (`piConfig`) to build its Prometheus and Grafana provisioning.
 - `pkgs/` are custom packages exposed as `packages.<system>` and through the
   `additions` overlay; `overlays/` holds patches to nixpkgs packages, each of
-  which throws once the pinned version moves so it gets removed.
+  which is tied to the version it patches so it gets removed (most throw once
+  the pinned version moves).
 - `secrets/` is agenix: `keys.nix` lists the public keys, `agenix-rules.nix`
   says which keys decrypt which secret.
 
@@ -55,11 +55,13 @@ The `nh` aliases from `modules/nix/nh.nix`, run from anywhere:
 | Alias | Runs |
 |-------|------|
 | `noss` / `nost` / `nosb` | `nh os switch` / `test` / `boot` |
+| `nossl`, `nhmsl`, ... | the same against the local checkout |
 | `ndws` | `nh darwin switch` |
 | `nhms` | `nh home switch` |
 | `nca` | `nh clean all` |
 
-The flake path is `~/dotfiles`. The Pi's SD image is built by the GitHub workflow in
+The aliases build GitHub's main; the ones ending in `l` build the checkout in
+`~/dotfiles`, to try a change before pushing it. The Pi's SD image is built by the GitHub workflow in
 `.github/workflows/build-home-server.yml`; `modules/hosts/home-server/README.md` is
 the post-install checklist for its services.
 
@@ -70,11 +72,12 @@ cd secrets
 agenix -e <name>.age
 ```
 
-New secrets get an entry in `agenix-rules.nix` first, then `git add` so the
+New secrets get an entry in `agenix-rules.nix` first, then `git add -N` so the
 flake sees the file. Host keys come from `/etc/ssh/ssh_host_ed25519_key.pub`
 on each box.
 
 ## Checks
 
-`nix fmt` formats with nixfmt and `nix flake check` also runs statix and
-deadnix (via treefmt-nix).
+`nix fmt` formats with nixfmt, shfmt and friends; `nix flake check` also runs
+statix, deadnix, shellcheck and actionlint (via treefmt-nix) and evaluates every
+configuration.

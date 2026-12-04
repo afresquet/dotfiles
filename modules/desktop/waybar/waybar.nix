@@ -17,6 +17,7 @@
     {
       imports = with self.modules.homeManager; [
         ghostty
+        stylix
         swaync
         wlogout
       ];
@@ -327,8 +328,6 @@
             builtins.readFile ./style.css
           );
         };
-
-        services.playerctld.enable = true;
       };
     };
 }

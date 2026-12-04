@@ -1,7 +1,15 @@
 # Prometheus, Grafana and Loki: exporters and dashboards declared on the Pi
 # (nixos), the server stack on the Mac mini (darwin), which reads the Pi's
 # declarations through piConfig.
-{ inputs, self, ... }:
+{
+  inputs,
+  self,
+  config,
+  ...
+}:
+let
+  inherit (config.meta) ports;
+in
 {
   flake.modules.nixos.monitoring =
     { lib, config, ... }:
@@ -15,24 +23,14 @@
         self.modules.nixos.dashboard
       ];
 
-      options.monitoring = {
-        interface = lib.mkOption {
-          type = lib.types.str;
-          default = "tailscale0";
-          description = "Interface on which exporter ports are firewall-allowed.";
-        };
-
-        serverHost = lib.mkOption {
-          type = lib.types.nullOr lib.types.str;
-          default = null;
-          example = "100.64.0.5";
-          description = ''
-            Tailnet host (IP or MagicDNS name) running Prometheus + Grafana + Loki.
-            When set, Caddy proxies grafana.home-server and prometheus.home-server
-            to it, a Grafana tile shows up on the dashboard, and Alloy ships logs
-            to Loki.
-          '';
-        };
+      options.monitoring.serverHost = lib.mkOption {
+        type = lib.types.str;
+        example = "100.64.0.5";
+        description = ''
+          Tailnet host (IP or MagicDNS name) running Prometheus + Grafana + Loki.
+          Caddy proxies grafana.home-server and prometheus.home-server to it and
+          Alloy ships logs to its Loki.
+        '';
       };
 
       config = {
@@ -40,22 +38,19 @@
         # When the Mac Mini is running Prometheus + Grafana, expose them under
         # the same *.home-server scheme as everything else by proxying through
         # Caddy on the Pi.
-        reverseProxy.services = lib.mkIf (cfg.serverHost != null) {
+        reverseProxy.services = {
           grafana = {
-            host = "grafana.home-server";
-            upstream = "${cfg.serverHost}:3000";
+            upstream = "${cfg.serverHost}:${toString ports.grafana}";
           };
           prometheus = {
-            host = "prometheus.home-server";
-            upstream = "${cfg.serverHost}:9090";
+            upstream = "${cfg.serverHost}:${toString ports.prometheus}";
           };
         };
 
-        dashboard.services = lib.mkIf (cfg.serverHost != null) {
+        dashboard.services = {
           grafana = {
             group = "System";
             name = "Grafana";
-            href = "http://grafana.home-server/";
             icon = "grafana.png";
             description = "Metrics dashboards";
             # Homepage's grafana widget only does basic auth (username+password,
@@ -73,7 +68,6 @@
           prometheus = {
             group = "System";
             name = "Prometheus";
-            href = "http://prometheus.home-server/";
             icon = "prometheus.png";
             description = "Metrics database";
             widget = {
@@ -87,7 +81,7 @@
         # Derived from the contributed exporter ports so service modules don't
         # have to remember to open firewall holes — declaring an exporter is
         # enough.
-        networking.firewall.interfaces.${cfg.interface}.allowedTCPPorts = map (e: e.port) (
+        networking.firewall.interfaces.tailscale0.allowedTCPPorts = map (e: e.port) (
           lib.attrValues config.monitoring.exporters
         );
 
@@ -104,7 +98,12 @@
     };
 
   flake.modules.darwin.monitoring =
-    { lib, pkgs, ... }:
+    {
+      lib,
+      config,
+      pkgs,
+      ...
+    }:
     {
       imports = [
         inputs.agenix.darwinModules.default
@@ -112,28 +111,15 @@
       ];
 
       options.monitoring = {
-        targetHost = lib.mkOption {
-          type = lib.types.str;
-          default = "home-server";
-          description = ''
-            Hostname or IP of the machine running the exporters. Defaults to
-            the Tailscale MagicDNS name; use the tailnet IP if MagicDNS is off.
-          '';
-        };
-
         bindAddress = lib.mkOption {
           type = lib.types.str;
           default = "0.0.0.0";
+          readOnly = true;
           description = ''
             Address Prometheus / Grafana / Loki bind to. Default exposes them
             on the tailnet so Caddy on the Pi can reverse-proxy them and log
             shippers can reach Loki.
           '';
-        };
-
-        scrapeInterval = lib.mkOption {
-          type = lib.types.str;
-          default = "15s";
         };
 
         # prometheus.nix, grafana.nix and loki.nix contribute their datasource
@@ -165,7 +151,10 @@
 
         # Grafana admin password; read by `export-grafana-dashboard` to round-trip
         # UI edits via the Grafana HTTP API.
-        age.secrets.grafana-password.file = ../../../secrets/grafana-password.age;
+        age.secrets.grafana-password = {
+          file = ../../../secrets/grafana-password.age;
+          owner = config.system.primaryUser;
+        };
 
         # Round-trip dashboard edits made in Grafana's UI back into the flake.
         # Lives here (with the rest of the Grafana wiring) rather than in the

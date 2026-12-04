@@ -47,8 +47,10 @@ pkgs.writeShellApplication {
         # shellcheck source=/dev/null
         . "$TELEGRAM_ENV_FILE"
         set +a
+        # The URL holds the bot token, so it goes in on stdin: argv is readable
+        # by every user on the machine.
         curl -fsS -m 10 -o /dev/null \
-          "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+          -K - <<<"url = \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\"" \
           --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
           --data-urlencode "text=$1"
       )

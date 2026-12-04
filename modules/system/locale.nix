@@ -4,13 +4,13 @@ let
 in
 {
   flake.modules.nixos.locale = {
-    # Set your time zone.
     time.timeZone = "Europe/Madrid";
 
-    # Select internationalisation properties.
     i18n.defaultLocale = "en_US.UTF-8";
 
-    # Configure keymap in X11
+    # SDDM takes its keyboard layout from here. `enable` stays although the
+    # session is Wayland: it is also what puts the X fonts in Steam's runtime
+    # and xrandr, xset and the like on the system.
     services.xserver = {
       enable = true;
       xkb = {

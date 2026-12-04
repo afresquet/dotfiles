@@ -1,7 +1,10 @@
+{ self, ... }:
 {
   flake.modules.homeManager.lazygit =
     { lib, config, ... }:
     {
+      imports = [ self.modules.homeManager.helix ];
+
       programs.lazygit = {
         enable = true;
 

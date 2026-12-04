@@ -58,6 +58,8 @@
       url = "https://pkgs.superlogical.com/rex/nix/stable.tar.gz";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Deliberately not following nixpkgs so the rex-rune.cachix.org binaries
+    # match.
     rex-rune.url = "github:shuv1337/rex-rune";
     treefmt-nix = {
       url = "github:numtide/treefmt-nix";

@@ -1,3 +1,4 @@
+{ self, ... }:
 {
   flake.modules.homeManager.pay-respects =
     {
@@ -10,6 +11,8 @@
       pr = config.programs.pay-respects;
     in
     {
+      imports = [ self.modules.homeManager.nushell ];
+
       programs.pay-respects = {
         enable = true;
         # home-manager runs `pay-respects nushell`, which sets _PR_SHELL=nushell,
@@ -18,7 +21,7 @@
         enableNushellIntegration = false;
       };
 
-      programs.nushell.extraConfig = lib.mkIf config.programs.nushell.enable ''
+      programs.nushell.extraConfig = ''
         source ${
           pkgs.runCommand "pay-respects-nushell-config.nu" { } ''
             ${lib.getExe pr.package} nu ${lib.concatStringsSep " " pr.options} >> "$out"

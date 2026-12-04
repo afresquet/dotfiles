@@ -1,3 +1,7 @@
+{ config, ... }:
+let
+  inherit (config.meta) ports;
+in
 {
   flake.modules.darwin.monitoring =
     {
@@ -9,13 +13,14 @@
     }:
     let
       cfg = config.monitoring;
-      port = 3000;
+      port = ports.grafana;
+      dataDir = "/var/lib/grafana";
 
       # Pi service modules contribute Grafana dashboards via
       # piConfig.monitoring.dashboards. Each entry is fetched (or read locally
       # from a `json = ./...` file), normalized, and placed in a linkFarm that
       # Grafana scans on startup.
-      piDashboards = piConfig.monitoring.dashboards or { };
+      piDashboards = piConfig.monitoring.dashboards;
 
       # jq filter that:
       #   - maps `${DS_PROMETHEUS}` / `${DS_LOKI}` placeholders to our pinned UIDs
@@ -144,7 +149,7 @@
                   summary = a.title;
                   inherit (a) description;
                 };
-              }) (piConfig.monitoring.alerts or { });
+              }) piConfig.monitoring.alerts;
             }
           ];
         }
@@ -181,9 +186,9 @@
 
       grafanaConfig = pkgs.writeText "grafana.ini" ''
         [paths]
-        data = ${cfg.grafanaDataDir}/data
-        logs = ${cfg.grafanaDataDir}/logs
-        plugins = ${cfg.grafanaDataDir}/plugins
+        data = ${dataDir}/data
+        logs = ${dataDir}/logs
+        plugins = ${dataDir}/plugins
         provisioning = ${grafanaProvisioning}
 
         [server]
@@ -202,11 +207,6 @@
     in
     {
       options.monitoring = {
-        grafanaDataDir = lib.mkOption {
-          type = lib.types.str;
-          default = "/var/lib/grafana";
-        };
-
         grafanaAlerting = lib.mkOption {
           type = lib.types.attrsOf lib.types.path;
           default = { };
@@ -233,10 +233,10 @@
         daemonUsers.grafana = {
           uid = 481;
           dirs = [
-            cfg.grafanaDataDir
-            "${cfg.grafanaDataDir}/data"
-            "${cfg.grafanaDataDir}/logs"
-            "${cfg.grafanaDataDir}/plugins"
+            dataDir
+            "${dataDir}/data"
+            "${dataDir}/logs"
+            "${dataDir}/plugins"
           ];
           logs = [
             "/var/log/grafana.log"
@@ -251,7 +251,7 @@
           # See wait4path rationale on the prometheus daemon.
           ProgramArguments =
             let
-              exe = "${pkgs.grafana}/bin/grafana";
+              exe = lib.getExe' pkgs.grafana "grafana";
             in
             [
               "/bin/sh"
@@ -275,7 +275,7 @@
               "--config=${grafanaConfig}"
               "--homepath=${pkgs.grafana}/share/grafana"
             ];
-          WorkingDirectory = "${cfg.grafanaDataDir}/data";
+          WorkingDirectory = "${dataDir}/data";
           RunAtLoad = true;
           KeepAlive = true;
           ThrottleInterval = 60;

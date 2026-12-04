@@ -1,9 +1,7 @@
 {
-  flake.modules.homeManager.codex = _: {
-    programs.codex = {
-      enable = true;
-
-      mutableSettings = true;
-    };
+  flake.modules.homeManager.codex.programs.codex = {
+    enable = true;
+    mutableSettings = true;
+    enableMcpIntegration = true;
   };
 }

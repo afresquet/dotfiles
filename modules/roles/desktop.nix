@@ -23,6 +23,7 @@ in
         piper
         steam
         vr
+        xpadneo
         self.modules.nixos."1password"
         calibre
         discord
@@ -58,9 +59,8 @@ in
 
       programs.hyprland = {
         enable = true;
-        # set the flake package
         package = inputs.hyprland.packages.${pkgs.stdenv.hostPlatform.system}.hyprland;
-        # make sure to also set the portal package, so that they are in sync
+        # The portal from the same flake, so the two stay in sync.
         portalPackage =
           inputs.hyprland.packages.${pkgs.stdenv.hostPlatform.system}.xdg-desktop-portal-hyprland;
         xwayland.enable = true;
@@ -85,7 +85,6 @@ in
           "wheel"
           "tty"
           "dialout"
-          "uinput"
         ];
         # Throwaway first-boot password, so a fresh install can log in at SDDM
         # (nixos-install only sets root's). Applies only when the user is
@@ -104,40 +103,28 @@ in
       environment.sessionVariables.NIXOS_OZONE_WL = "1";
 
       nix.settings = {
-        auto-optimise-store = true;
-        experimental-features = [
-          "nix-command"
-          "flakes"
-        ];
-        substituters = [
-          "https://cache.nixos.org"
-          "https://nix-community.cachix.org"
+        extra-substituters = [
           "https://hyprland.cachix.org"
           "https://devenv.cachix.org"
           "https://nixos-raspberrypi.cachix.org"
         ];
-        trusted-public-keys = [
-          "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
+        extra-trusted-public-keys = [
+          "hyprland.cachix.org-1:a7pgxzMz7+chwVL3/pzj6jIBMioiJM7ypFP8PwtkuGc="
           "devenv.cachix.org-1:w1cLUi8dv3hnoSPGAuibQv+f9TZLr6cv/Hm9XgU50cw="
           "nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI="
-          "hyprland.cachix.org-1:a7pgxzMz7+chwVL3/pzj6jIBMioiJM7ypFP8PwtkuGc="
         ];
       };
     };
 
-  flake.modules.homeManager.desktop =
-    { lib, ... }:
-    {
-      imports = with self.modules.homeManager; [
-        base
-        alacritty
-        kitty
-        insomnia
-        stylix
-      ];
-
-      gtk.gtk4.theme = lib.mkForce null;
-    };
+  flake.modules.homeManager.desktop = {
+    imports = with self.modules.homeManager; [
+      base
+      alacritty
+      kitty
+      insomnia
+      stylix
+    ];
+  };
 
   flake.modules.homeManager.linux-desktop =
     { lib, config, ... }:

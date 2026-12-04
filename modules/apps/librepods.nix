@@ -25,6 +25,8 @@
   flake.modules.homeManager.librepods =
     { lib, pkgs, ... }:
     {
+      imports = [ self.modules.homeManager.swaync ];
+
       systemd.user.services.librepods = {
         Unit = {
           Description = "LibrePods AirPods tray";

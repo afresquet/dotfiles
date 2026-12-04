@@ -12,6 +12,7 @@ in
       primary-user
       auto-upgrade
       cachix
+      nix-settings
       avahi
       bluetooth
       nushell
@@ -58,15 +59,13 @@ in
         nh
         pay-respects
         rex
-        rex-claude
-        rex-codex
+        rex-agents
         ripgrep
         sd
         bash
         nushell
         zsh
         silicon
-        skills
         skim
         ssh
         starship
@@ -87,11 +86,6 @@ in
         else
           "/home/${config.home.username}"
       );
-
-      git = {
-        email = lib.mkDefault "29437693+afresquet@users.noreply.github.com";
-        signingKey = lib.mkDefault "${config.home.homeDirectory}/.ssh/id_ed25519.pub";
-      };
 
       home.sessionVariables = {
         SHELL = lib.getExe config.programs.nushell.package;

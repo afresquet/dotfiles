@@ -16,6 +16,8 @@ in
     {
       imports = [
         self.modules.homeManager.cliphist
+        self.modules.homeManager.firefoxpwa
+        self.modules.homeManager.rofi
         self.modules.homeManager.swaync
         self.modules.homeManager.hyprlock
         self.modules.homeManager.swayosd
@@ -402,9 +404,7 @@ in
                   "${awww} img ${meta.wallpaper} -t none"
 
                   menuBar
-                ]
-                # ++ lib.optional config.dropbox.enable "${lib.getExe pkgs.maestral} start"
-                ;
+                ];
               in
               {
                 monitor = builtins.map (
@@ -747,6 +747,10 @@ in
           # Polkit agent for prompts like 1Password's system-auth unlock
           # (fingerprint via the polkit-1 PAM stack).
           services.hyprpolkitagent.enable = true;
+
+          # The media keys and cycle-player address whichever player was active
+          # last through it.
+          services.playerctld.enable = true;
         }
       ];
     };

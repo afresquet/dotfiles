@@ -1,3 +1,4 @@
+{ self, ... }:
 {
   flake.modules.homeManager.cliphist =
     {
@@ -37,6 +38,8 @@
       };
     in
     {
+      imports = [ self.modules.homeManager.rofi ];
+
       options = {
         cliphist.picker = lib.mkOption {
           type = lib.types.package;

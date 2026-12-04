@@ -1,3 +1,7 @@
+{ config, ... }:
+let
+  inherit (config) meta;
+in
 {
   flake.modules.nixos.sddm =
     {
@@ -10,6 +14,10 @@
       cfg = config.sddm;
 
       cursors = pkgs.bibata-cursors-black-corners;
+
+      # The Stylix palette of the home config, which NixOS cannot read.
+      flavor = "mocha";
+      accent = "mauve";
     in
     {
       options.sddm = {
@@ -22,13 +30,12 @@
       };
 
       config = {
-        # Enable SDDM
         services.displayManager.sddm = {
           enable = true;
           wayland.enable = true;
           # The Catppuccin theme is QML for Qt6.
           package = pkgs.kdePackages.sddm;
-          theme = "catppuccin-mocha-mauve";
+          theme = "catppuccin-${flavor}-${accent}";
           settings = {
             # NixOS only sets a cursor for the default Breeze theme; without one
             # the greeter has no pointer at all.
@@ -44,13 +51,12 @@
           };
         };
 
-        # Match the Stylix palette, font and wallpaper used in home-manager.
+        # Match the palette, font and wallpaper of the home config.
         environment.systemPackages = [
           (pkgs.catppuccin-sddm.override {
-            flavor = "mocha";
-            accent = "mauve";
-            font = "Hack Nerd Font";
-            background = ../../assets/wallpaper.png;
+            inherit flavor accent;
+            inherit (meta) font;
+            background = meta.wallpaper;
             loginBackground = true;
           })
           cursors

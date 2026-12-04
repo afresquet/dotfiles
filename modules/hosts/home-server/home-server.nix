@@ -42,7 +42,6 @@ in
           networking.hostName = "Home-Server";
           system.primaryUser = "pi";
 
-          bluetooth.xboxController.enable = false;
           agentTelegram.secretFile = ../../../secrets/agent-telegram-home-server.age;
           # The harvest project (fresquet-harvest-system), substituted by the Mac
           # mini. Public: only the tailnet reaches Attic, so pulls need no token.
@@ -68,8 +67,6 @@ in
           services.tailscale.extraSetFlags = [
             "--advertise-routes=192.168.0.37/32"
           ];
-
-          _module.args.nixos-raspberrypi = inputs.nixos-raspberrypi;
 
           nixpkgs.overlays = [
             # The Pi's system runs the stable nixpkgs nixos-raspberrypi pins (for its
@@ -256,24 +253,11 @@ in
             ];
           };
 
-          nix.settings = {
-            auto-optimise-store = true;
-            experimental-features = [
-              "nix-command"
-              "flakes"
-            ];
-            substituters = [
-              "https://cache.nixos.org"
-              "https://nix-community.cachix.org"
-              "https://nixos-raspberrypi.cachix.org"
-            ];
-            trusted-public-keys = [
-              "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
-              "nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI="
-              # Packages built and signed on the Mac mini (its `secret-key-files`).
-              "alvaros-mac-mini-1:giqVho0+L/l5+xMGZSyys7ntJxXAD+ga/zH/kELChBY="
-            ];
-          };
+          # Packages built and signed on the Mac mini (its `secret-key-files`).
+          # The nixos-raspberrypi cache comes with its `lib.nixosSystem`.
+          nix.settings.extra-trusted-public-keys = [
+            "alvaros-mac-mini-1:giqVho0+L/l5+xMGZSyys7ntJxXAD+ga/zH/kELChBY="
+          ];
 
           system.stateVersion = "25.05";
         }

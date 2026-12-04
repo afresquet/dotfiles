@@ -1,3 +1,4 @@
+{ self, ... }:
 {
   flake.modules.homeManager.swayosd =
     { config, pkgs, ... }:
@@ -5,12 +6,14 @@
       c = config.lib.stylix.colors.withHashtag;
     in
     {
+      imports = [ self.modules.homeManager.stylix ];
+
       # On-screen popup for the volume, mic and brightness keys (bound in Hyprland).
       services.swayosd = {
         enable = true;
         # Low on the screen, like most OSDs.
         topMargin = 0.85;
-        # Matches rofi and Waybar: dark base, 10px corners, blue accent.
+        # Matches rofi and Waybar: dark base, rounded corners, blue accent.
         stylePath = pkgs.writeText "swayosd-style.css" ''
           window#osd {
             border-radius: 12px;

@@ -1,9 +1,10 @@
 { self, ... }:
 {
   flake.modules.nixos.jellyfin =
-    { lib, config, ... }:
+    _:
     let
-      cfg = config.jellyfin;
+      # Fixed: services.jellyfin has no port option.
+      port = 8096;
     in
     {
       imports = [
@@ -12,41 +13,29 @@
         self.modules.nixos.dashboard
       ];
 
-      options.jellyfin = {
-        port = lib.mkOption {
-          type = lib.types.port;
-          default = 8096;
-          description = "Jellyfin HTTP port.";
-        };
+      users.users.jellyfin.extraGroups = [ "media" ];
+
+      services.jellyfin = {
+        enable = true;
+        openFirewall = true;
       };
 
-      config = {
-        users.users.jellyfin.extraGroups = [ "media" ];
+      reverseProxy.services.jellyfin = {
+        upstream = "127.0.0.1:${toString port}";
+      };
 
-        services.jellyfin = {
-          enable = true;
-          openFirewall = true;
-        };
+      dashboard.services.jellyfin = {
+        group = "Media";
+        name = "Jellyfin";
+        icon = "jellyfin.png";
+        description = "Media server";
+        widget = {
+          type = "jellyfin";
+          url = "http://127.0.0.1:${toString port}";
+          key = "{{HOMEPAGE_VAR_JELLYFIN_API_KEY}}";
 
-        reverseProxy.services.jellyfin = {
-          host = "jellyfin.home-server";
-          upstream = "127.0.0.1:${toString cfg.port}";
-        };
-
-        dashboard.services.jellyfin = {
-          group = "Media";
-          name = "Jellyfin";
-          href = "http://jellyfin.home-server/";
-          icon = "jellyfin.png";
-          description = "Media server";
-          widget = {
-            type = "jellyfin";
-            url = "http://127.0.0.1:${toString cfg.port}";
-            key = "{{HOMEPAGE_VAR_JELLYFIN_API_KEY}}";
-
-            enableBlocks = true;
-            enableNowPlaying = true;
-          };
+          enableBlocks = true;
+          enableNowPlaying = true;
         };
       };
     };

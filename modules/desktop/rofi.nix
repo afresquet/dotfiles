@@ -1,7 +1,10 @@
+{ self, ... }:
 {
   flake.modules.homeManager.rofi =
     { config, pkgs, ... }:
     {
+      imports = [ self.modules.homeManager.stylix ];
+
       programs.rofi = {
         enable = true;
         settings = {

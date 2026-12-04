@@ -15,15 +15,23 @@
     in
     {
       imports = [
+        inputs.agenix.nixosModules.default
         inputs.vpn-confinement.nixosModules.default
         self.modules.nixos.monitoring-options
       ];
 
+      # For the confined services: the namespace to join and the address the
+      # host (Caddy, exporters, other services) reaches them at.
       options.vpn = {
         namespace = lib.mkOption {
           type = lib.types.str;
           default = "wg";
-          description = "Network namespace name. Service modules opting in reference this.";
+          readOnly = true;
+        };
+        address = lib.mkOption {
+          type = lib.types.str;
+          default = config.vpnNamespaces.${cfg.namespace}.namespaceAddress;
+          readOnly = true;
         };
       };
 

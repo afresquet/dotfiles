@@ -64,8 +64,6 @@ in
           # that the nix-darwin setting keeps the username pinned across rebuilds.
           system.defaults.loginwindow.autoLoginUser = config.system.primaryUser;
 
-          homebrew.enable = true;
-
           # nix-darwin's power module covers sleep + auto-restart but not these two.
           # `pmset -a` writes to NVRAM so it sticks across reboots.
           #   womp 1     wake on magic packet (so anything on the LAN can WoL it)

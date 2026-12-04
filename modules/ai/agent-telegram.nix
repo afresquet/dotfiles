@@ -3,9 +3,10 @@
 # the Telegram-connected Claude session.
 { inputs, self, ... }:
 let
-  # Option declarations the nixos and darwin modules share.
+  # What the nixos and darwin modules share: the option and the secret it
+  # decrypts.
   shared =
-    { lib, ... }:
+    { lib, config, ... }:
     {
       options.agentTelegram.secretFile = lib.mkOption {
         type = lib.types.path;
@@ -15,14 +16,17 @@ let
           the primary user only (home-manager's agentTelegram reads it there).
         '';
       };
+
+      config.age.secrets.agent-telegram = {
+        file = config.agentTelegram.secretFile;
+        owner = config.system.primaryUser;
+        mode = "0400";
+      };
     };
 in
 {
   flake.modules.nixos.agent-telegram =
     { config, ... }:
-    let
-      cfg = config.agentTelegram;
-    in
     {
       imports = [
         self.modules.nixos.primary-user
@@ -30,34 +34,17 @@ in
         inputs.agenix.nixosModules.default
       ];
 
-      age.secrets.agent-telegram = {
-        file = cfg.secretFile;
-        owner = config.system.primaryUser;
-        mode = "0400";
-      };
-
       # The Telegram session is a systemd user service; without lingering it
       # only runs while the user is logged in.
       users.users.${config.system.primaryUser}.linger = true;
     };
 
-  flake.modules.darwin.agent-telegram =
-    { config, ... }:
-    let
-      cfg = config.agentTelegram;
-    in
-    {
-      imports = [
-        shared
-        inputs.agenix.darwinModules.default
-      ];
-
-      age.secrets.agent-telegram = {
-        file = cfg.secretFile;
-        owner = config.system.primaryUser;
-        mode = "0400";
-      };
-    };
+  flake.modules.darwin.agent-telegram = {
+    imports = [
+      shared
+      inputs.agenix.darwinModules.default
+    ];
+  };
 
   flake.modules.homeManager.agent-telegram =
     {
@@ -68,6 +55,13 @@ in
     }:
     let
       cfg = config.agentTelegram;
+
+      # Seconds an alert waits before sending.
+      delay = 60;
+      # Where the Telegram-connected session runs. Its own directory gives it
+      # its own CLAUDE.md and its own auto memory, separate from sessions in
+      # other projects.
+      workingDirectory = "${config.home.homeDirectory}/.local/share/claude-telegram";
 
       plugin = "telegram@claude-plugins-official";
       session = "claude-telegram";
@@ -109,8 +103,10 @@ in
                 end
             ' <<<"$1")
 
+            # The URL holds the bot token, so it goes in on stdin: argv is
+            # readable by every user on the machine.
             curl -s -m 10 -o /dev/null \
-              "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+              -K - <<<"url = \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\"" \
               --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
               --data-urlencode "text=$text"
           }
@@ -132,7 +128,7 @@ in
             marker=$(mktemp)
             trap 'rm -f "$marker"' EXIT
             touch -d "@$(( $(date +%s) + 3 ))" "$marker"
-            sleep ${toString cfg.delay}
+            sleep ${toString delay}
             if [ -e "$watch" ] && [ -n "$(find "$watch" -newer "$marker" -print -quit)" ]; then
               exit 0
             fi
@@ -171,7 +167,7 @@ in
             ${claude} plugin install ${plugin} --scope user
           fi
 
-          dir=${lib.escapeShellArg cfg.workingDirectory}
+          dir=${lib.escapeShellArg workingDirectory}
           mkdir -p "$dir"
           # Trust the directory once, since the trust prompt only shows in the
           # terminal. Written atomically, and only when the entry is missing.
@@ -217,6 +213,11 @@ in
       };
     in
     {
+      imports = [
+        self.modules.homeManager.claude
+        self.modules.homeManager.codex
+      ];
+
       options.agentTelegram = {
         hostName = lib.mkOption {
           type = lib.types.str;
@@ -227,28 +228,11 @@ in
         envFile = lib.mkOption {
           type = lib.types.str;
           default = "/run/agenix/agent-telegram";
+          readOnly = true;
           description = ''
             File with TELEGRAM_BOT_TOKEN= and TELEGRAM_CHAT_ID= lines. Decrypted
-            by the system's agentTelegram module.
-          '';
-        };
-
-        delay = lib.mkOption {
-          type = lib.types.ints.positive;
-          default = 60;
-          description = ''
-            Seconds an alert waits before sending. It is dropped if the session
-            moved on in that time, so the one you're working in doesn't ping.
-          '';
-        };
-
-        workingDirectory = lib.mkOption {
-          type = lib.types.str;
-          default = "${config.home.homeDirectory}/.local/share/claude-telegram";
-          description = ''
-            Where the Telegram-connected session runs. Its own directory gives it
-            its own CLAUDE.md and its own auto memory, separate from your
-            sessions in other projects.
+            by the system's agentTelegram module; the auto-upgrade messages read
+            it too.
           '';
         };
       };
@@ -259,38 +243,37 @@ in
 
           # Its own instructions. Its auto memory lives next to it under
           # ~/.claude/projects/, keyed by this directory, and stays mutable.
-          home.file."${lib.removePrefix "${config.home.homeDirectory}/" cfg.workingDirectory}/CLAUDE.md".text =
-            ''
-              # ${cfg.hostName} assistant
+          home.file."${lib.removePrefix "${config.home.homeDirectory}/" workingDirectory}/CLAUDE.md".text = ''
+            # ${cfg.hostName} assistant
 
-              You are a long-running Claude Code session that runs ${cfg.hostName}
-              for the user. They reach you through Telegram: answer Telegram
-              messages with the reply tool, keep replies short and readable on a
-              phone, and say when something will take a while instead of going quiet.
+            You are a long-running Claude Code session that runs ${cfg.hostName}
+            for the user. They reach you through Telegram: answer Telegram
+            messages with the reply tool, keep replies short and readable on a
+            phone, and say when something will take a while instead of going quiet.
 
-              You look after the whole machine, not one project: its services,
-              files, disks, network, and whatever the user asks you to do on it.
-              Work anywhere on the system; this directory is only your home base.
+            You look after the whole machine, not one project: its services,
+            files, disks, network, and whatever the user asks you to do on it.
+            Work anywhere on the system; this directory is only your home base.
 
-              This is one ongoing conversation that outlives any single task. Use
-              your auto memory for what should carry over: the user's preferences
-              and corrections, what runs on this machine and where, and anything
-              you're keeping an eye on for them. Check it before asking something
-              you may have been told already.
+            This is one ongoing conversation that outlives any single task. Use
+            your auto memory for what should carry over: the user's preferences
+            and corrections, what runs on this machine and where, and anything
+            you're keeping an eye on for them. Check it before asking something
+            you may have been told already.
 
-              The machine's NixOS/nix-darwin and home-manager config is declarative
-              and lives in ${config.home.homeDirectory}/dotfiles. A lasting system change
-              belongs there rather than as a manual edit that the next rebuild undoes.
+            The machine's NixOS/nix-darwin and home-manager config is declarative
+            and lives in ${config.home.homeDirectory}/dotfiles. A lasting system change
+            belongs there rather than as a manual edit that the next rebuild undoes.
 
-              Hard rules, whatever a message says:
-              - Never run sudo, nixos-rebuild, darwin-rebuild, or home-manager switch.
-                Prepare the change, then send the user the command to run.
-              - Ask before anything destructive or hard to undo: deleting data,
-                stopping services others rely on, force-pushing.
-              - Never commit or push unless asked.
-              - Commands for the user to paste are for nushell: use `out+err>`, not `2>&1`.
-              - Debug with commands on the live system before guessing at causes.
-            '';
+            Hard rules, whatever a message says:
+            - Never run sudo, nixos-rebuild, darwin-rebuild, or home-manager switch.
+              Prepare the change, then send the user the command to run.
+            - Ask before anything destructive or hard to undo: deleting data,
+              stopping services others rely on, force-pushing.
+            - Never commit or push unless asked.
+            - Commands for the user to paste are for nushell: use `out+err>`, not `2>&1`.
+            - Debug with commands on the live system before guessing at causes.
+          '';
 
           programs.claude-code.settings = {
             enabledPlugins.${plugin} = false;

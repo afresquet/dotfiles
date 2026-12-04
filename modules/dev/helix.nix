@@ -208,16 +208,10 @@ in
             };
 
             pyright.config = {
-              python.analisis.typeCheckingMode = "basic";
+              python.analysis.typeCheckingMode = "basic";
             };
 
-            ruff = {
-              command = "ruff";
-              config.settings.args = [
-                "--ignore"
-                "E501"
-              ];
-            };
+            ruff.config.settings.lint.ignore = [ "E501" ];
           };
         };
 
@@ -249,6 +243,9 @@ in
           # python
           pyright
           ruff
+          # go
+          gopls
+          gotools
           black
           # sql
           sleek

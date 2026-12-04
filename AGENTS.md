@@ -102,7 +102,7 @@ modules/
   aspects, one concern per file whatever platforms it spans, grouped by
   purpose:
   nix/                  managing the machines themselves: auto-upgrade,
-                        dotfiles-sync, nh, agenix, allowed-unfree
+                        dotfiles-sync, nh, agenix, allowed-unfree, nix-settings
   system/               OS plumbing: boot, locale, network, audio, bluetooth,
                         printing, fonts, ssh, tailscale, primary-user, ...
   desktop/              the graphical session: Stylix, SDDM, Waybar, rofi,
@@ -215,10 +215,10 @@ which publishes a module for each platform it touches through flake-parts'
 
 | Aspect | Imports | Used by |
 |--------|---------|---------|
-| `nixos.base` | allowed-unfree, primary-user, auto-upgrade, cachix, avahi, bluetooth, nushell, rex, ssh, tailscale; the overlays | every NixOS host |
+| `nixos.base` | allowed-unfree, primary-user, auto-upgrade, cachix, nix-settings, avahi, bluetooth, nushell, rex, ssh, tailscale; the overlays | every NixOS host |
 | `nixos.desktop` | `base`, GUI programs, gaming, audio, SDDM, Hyprland, ... | desktop, laptop |
 | `nixos.server` | `base`, pihole, caddy, dashboard, monitoring | the Pi (its apps are listed in its host file) |
-| `darwin.base` | Determinate Nix and its shared settings, cachix, nushell, the overlays, stateVersion and platform | both Macs |
+| `darwin.base` | Determinate Nix and its shared settings, cachix, nushell, rex (the app, a Homebrew cask), the overlays, stateVersion and platform | both Macs |
 | `homeManager.base` | terminal tooling, shells, dotfiles-sync | every home, the Pi included |
 | `homeManager.desktop` | `base`, Stylix, alacritty, kitty, insomnia | every graphical home, Macs included |
 | `homeManager.linux-desktop` | `desktop`, Hyprland and its programs, auto-upgrade | desktop, laptop |
@@ -255,10 +255,15 @@ unstable).
 - **Between aspects and hosts**: an option in `modules/meta.nix`, read as
   `config.meta.<name>` from the flake-parts `config` the file receives. Bind
   it in the file's `let` (`inherit (config) meta;`), because a module's own
-  `config` argument shadows it. Today: `meta.tailnet` (MagicDNS suffix),
+  `config` argument shadows it. Today: `meta.user` (login and display name),
+  `meta.tailnet` (MagicDNS suffix),
   `meta.repo` (the GitHub flake nh and auto-upgrade use), `meta.keyboard`
-  (XKB settings SDDM and Hyprland use), `meta.wallpaper`,
+  (XKB settings SDDM and Hyprland use), `meta.font`, `meta.ports` (the Mac mini's monitoring daemons), `meta.wallpaper`,
   `meta.keys`.
+- **Between aspects of one configuration**: the aspect that owns a value
+  publishes it as a `readOnly` option, and the reader imports that aspect
+  (`vpn.namespace` and `vpn.address`, `slskd.downloadsDir`, `navidrome.port`).
+  A value only its own file uses is a `let` binding, not an option.
 - **Between configurations**: through `self`. The Mac mini's monitoring
   reads `self.nixosConfigurations.Home-Server.config` as `piConfig`; NixOS
   hosts' home configs read their system's `allowedUnfree`.
@@ -317,7 +322,7 @@ live in the `bind` section of the same file.
 
 Overlays in `overlays/` patch a specific nixpkgs version and `throw` with a
 reminder when the version changes; some aspects carry an `assertions` entry
-that fires when an upstream fix lands (see `codex.nix`, `anki.nix`,
+that fires when an upstream fix lands (see `rex.nix`, `attic.nix`,
 `avahi.nix`). When one of these fires after a flake update, do what the
 message says (check upstream, then remove the patch or assertion);
 don't silence it.
@@ -344,8 +349,12 @@ holds public keys only; aspects and hosts read them as `config.meta.keys`.
 - launchd daemons that run Nix store binaries wrap `ProgramArguments` in
   `/bin/sh -c '/bin/wait4path "$0" && exec "$0" "$@"'` because `/nix` mounts
   late at boot. Copy the pattern from `modules/homelab/monitoring/{prometheus,grafana,loki}.nix`.
+- Apps that only ship as a signed macOS bundle are Homebrew casks: the aspect
+  imports `self.modules.darwin.homebrew` and appends to `homebrew.casks`.
+  Homebrew itself is installed by hand and updated on every activation.
 - The Mac mini is headless; changes to it are applied over Screen Sharing or
-  SSH by the user. `programs.nh` is NixOS-only; on Macs `nh` is a home-manager
+  SSH by the user. The system-wide `programs.nh` (with its cleanup timer) is
+  NixOS-only; every home also has `nh` as a home-manager
   package.
 - Home-manager is standalone everywhere (not the NixOS module). It
   instantiates nixpkgs itself, which is why NixOS and home-manager keep

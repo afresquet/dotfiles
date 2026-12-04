@@ -8,13 +8,18 @@ in
     {
       imports = [ inputs.stylix.homeModules.stylix ];
 
+      # Stylix names its GTK 3 theme (adw-gtk3) for GTK 4 as well, which makes
+      # home-manager import that theme's stylesheet too. Left unset, GTK 4 apps
+      # keep libadwaita's own, recoloured by the gtk.css Stylix writes.
+      gtk.gtk4.theme = lib.mkForce null;
+
       stylix = {
         enable = true;
         image = meta.wallpaper;
         base16Scheme = "${pkgs.base16-schemes}/share/themes/catppuccin-mocha.yaml";
         polarity = "dark";
         fonts.monospace = {
-          name = "Hack Nerd Font Mono";
+          name = "${meta.font} Mono";
           package = pkgs.nerd-fonts.hack;
         };
         opacity.terminal = lib.mkDefault 0.85;

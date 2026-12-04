@@ -4,6 +4,8 @@
     { lib, config, ... }:
     let
       cfg = config.dashboard;
+      # homepage-dashboard, host-local.
+      port = 3000;
 
       groupOrder = [
         "Media"
@@ -42,47 +44,46 @@
       ];
 
       options.dashboard = {
-        port = lib.mkOption {
-          type = lib.types.port;
-          default = 3000;
-          description = "Port homepage-dashboard listens on (host-local).";
-        };
-
         services = lib.mkOption {
           type = lib.types.attrsOf (
-            lib.types.submodule {
-              options = {
-                group = lib.mkOption {
-                  type = lib.types.enum groupOrder;
-                  description = "Section the tile appears under.";
+            lib.types.submodule (
+              { name, ... }:
+              {
+                options = {
+                  group = lib.mkOption {
+                    type = lib.types.enum groupOrder;
+                    description = "Section the tile appears under.";
+                  };
+                  name = lib.mkOption {
+                    type = lib.types.str;
+                    description = "Display name shown on the tile.";
+                  };
+                  href = lib.mkOption {
+                    type = lib.types.str;
+                    default = "http://${config.reverseProxy.services.${name}.host}/";
+                    defaultText = lib.literalExpression "the service's reverseProxy.services host";
+                    description = "URL the tile links to.";
+                  };
+                  icon = lib.mkOption {
+                    type = lib.types.str;
+                    description = "Icon name from dashboard-icons (e.g. \"jellyfin.png\").";
+                  };
+                  description = lib.mkOption {
+                    type = lib.types.str;
+                    default = "";
+                  };
+                  widget = lib.mkOption {
+                    type = lib.types.nullOr (lib.types.attrsOf lib.types.anything);
+                    default = null;
+                    description = ''
+                      Homepage widget config. Use the literal `{{HOMEPAGE_VAR_NAME}}`
+                      template syntax for secrets — they're substituted at runtime
+                      from the agenix-decrypted environmentFile.
+                    '';
+                  };
                 };
-                name = lib.mkOption {
-                  type = lib.types.str;
-                  description = "Display name shown on the tile.";
-                };
-                href = lib.mkOption {
-                  type = lib.types.str;
-                  description = "URL the tile links to.";
-                };
-                icon = lib.mkOption {
-                  type = lib.types.str;
-                  description = "Icon name from dashboard-icons (e.g. \"jellyfin.png\").";
-                };
-                description = lib.mkOption {
-                  type = lib.types.str;
-                  default = "";
-                };
-                widget = lib.mkOption {
-                  type = lib.types.nullOr (lib.types.attrsOf lib.types.anything);
-                  default = null;
-                  description = ''
-                    Homepage widget config. Use the literal `{{HOMEPAGE_VAR_NAME}}`
-                    template syntax for secrets — they're substituted at runtime
-                    from the agenix-decrypted environmentFile.
-                  '';
-                };
-              };
-            }
+              }
+            )
           );
           default = { };
           description = ''
@@ -100,7 +101,7 @@
 
         services.homepage-dashboard = {
           enable = true;
-          listenPort = cfg.port;
+          listenPort = port;
           openFirewall = false;
           environmentFiles = [ config.age.secrets.homepage-api-keys.path ];
           allowedHosts = "home-server,dashboard.home-server";
@@ -191,9 +192,8 @@
         };
 
         reverseProxy.services.dashboard = {
-          host = "dashboard.home-server";
           aliases = [ "home-server" ];
-          upstream = "127.0.0.1:${toString cfg.port}";
+          upstream = "127.0.0.1:${toString port}";
         };
       };
     };

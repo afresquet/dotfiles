@@ -71,11 +71,6 @@
                     valid_status_codes = [ ];
                   };
                 };
-                icmp = {
-                  prober = "icmp";
-                  timeout = "5s";
-                  icmp.preferred_ip_protocol = "ip4";
-                };
               };
             }
           );

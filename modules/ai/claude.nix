@@ -241,6 +241,7 @@
         enable = true;
 
         mutableSettings = true;
+        enableMcpIntegration = true;
 
         settings = {
           theme = "dark";

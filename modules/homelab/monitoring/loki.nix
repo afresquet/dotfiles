@@ -1,3 +1,7 @@
+{ config, ... }:
+let
+  inherit (config.meta) ports;
+in
 {
   flake.modules.darwin.monitoring =
     {
@@ -8,7 +12,10 @@
     }:
     let
       cfg = config.monitoring;
-      port = 3100;
+      port = ports.loki;
+      dataDir = "/var/lib/loki";
+      # 30 days. Longer history costs disk.
+      retention = "720h";
 
       lokiConfig = pkgs.writeText "loki.yml" (
         builtins.toJSON {
@@ -22,10 +29,10 @@
             grpc_listen_port = 9096;
           };
           common = {
-            path_prefix = cfg.lokiDataDir;
+            path_prefix = dataDir;
             storage.filesystem = {
-              chunks_directory = "${cfg.lokiDataDir}/chunks";
-              rules_directory = "${cfg.lokiDataDir}/rules";
+              chunks_directory = "${dataDir}/chunks";
+              rules_directory = "${dataDir}/rules";
             };
             replication_factor = 1;
             ring.kvstore.store = "inmemory";
@@ -48,7 +55,7 @@
             }
           ];
           limits_config = {
-            retention_period = cfg.lokiRetention;
+            retention_period = retention;
             reject_old_samples = true;
             reject_old_samples_max_age = "168h";
             allow_structured_metadata = true;
@@ -60,7 +67,7 @@
             ingestion_burst_size_mb = 32;
           };
           compactor = {
-            working_directory = "${cfg.lokiDataDir}/compactor";
+            working_directory = "${dataDir}/compactor";
             compaction_interval = "10m";
             retention_enabled = true;
             retention_delete_delay = "2h";
@@ -71,72 +78,57 @@
       );
     in
     {
-      options.monitoring = {
-        lokiDataDir = lib.mkOption {
-          type = lib.types.str;
-          default = "/var/lib/loki";
-        };
-
-        lokiRetention = lib.mkOption {
-          type = lib.types.str;
-          default = "720h";
-          description = "Loki log retention. 720h = 30 days. Bump for longer history (more disk).";
-        };
+      daemonUsers.loki = {
+        uid = 482;
+        dirs = [
+          dataDir
+          "${dataDir}/chunks"
+          "${dataDir}/rules"
+          "${dataDir}/compactor"
+        ];
+        logs = [
+          "/var/log/loki.log"
+          "/var/log/loki.err"
+        ];
       };
 
-      config = {
-        daemonUsers.loki = {
-          uid = 482;
-          dirs = [
-            cfg.lokiDataDir
-            "${cfg.lokiDataDir}/chunks"
-            "${cfg.lokiDataDir}/rules"
-            "${cfg.lokiDataDir}/compactor"
-          ];
-          logs = [
-            "/var/log/loki.log"
-            "/var/log/loki.err"
-          ];
-        };
+      monitoring.datasources.loki = pkgs.writeText "loki-datasource.yaml" ''
+        apiVersion: 1
+        deleteDatasources:
+          - { name: Loki, orgId: 1 }
+        datasources:
+          - name: Loki
+            uid: loki
+            type: loki
+            access: proxy
+            url: http://127.0.0.1:${toString port}
+      '';
 
-        monitoring.datasources.loki = pkgs.writeText "loki-datasource.yaml" ''
-          apiVersion: 1
-          deleteDatasources:
-            - { name: Loki, orgId: 1 }
-          datasources:
-            - name: Loki
-              uid: loki
-              type: loki
-              access: proxy
-              url: http://127.0.0.1:${toString port}
-        '';
-
-        launchd.daemons.loki.serviceConfig = {
-          Label = "com.grafana.loki";
-          UserName = "loki";
-          GroupName = "loki";
-          # See wait4path rationale on the prometheus daemon.
-          ProgramArguments =
-            let
-              exe = "${pkgs.grafana-loki}/bin/loki";
-            in
-            [
-              "/bin/sh"
-              "-c"
-              ''
-                /bin/wait4path "$0"
-                exec "$0" "$@"
-              ''
-              exe
-              "-config.file=${lokiConfig}"
-            ];
-          WorkingDirectory = cfg.lokiDataDir;
-          RunAtLoad = true;
-          KeepAlive = true;
-          ThrottleInterval = 60;
-          StandardOutPath = "/var/log/loki.log";
-          StandardErrorPath = "/var/log/loki.err";
-        };
+      launchd.daemons.loki.serviceConfig = {
+        Label = "com.grafana.loki";
+        UserName = "loki";
+        GroupName = "loki";
+        # See wait4path rationale on the prometheus daemon.
+        ProgramArguments =
+          let
+            exe = lib.getExe' pkgs.grafana-loki "loki";
+          in
+          [
+            "/bin/sh"
+            "-c"
+            ''
+              /bin/wait4path "$0"
+              exec "$0" "$@"
+            ''
+            exe
+            "-config.file=${lokiConfig}"
+          ];
+        WorkingDirectory = dataDir;
+        RunAtLoad = true;
+        KeepAlive = true;
+        ThrottleInterval = 60;
+        StandardOutPath = "/var/log/loki.log";
+        StandardErrorPath = "/var/log/loki.err";
       };
     };
 }

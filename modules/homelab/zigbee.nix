@@ -4,6 +4,10 @@
     { lib, config, ... }:
     let
       cfg = config.zigbee;
+      # Z2M frontend, host-local.
+      port = 8080;
+      # Mosquitto, loopback only.
+      mqttPort = 1883;
     in
     {
       imports = [
@@ -11,41 +15,13 @@
         self.modules.nixos.dashboard
       ];
 
-      options.zigbee = {
-        device = lib.mkOption {
-          type = lib.types.str;
-          description = ''
-            Stable path to the Zigbee coordinator. Use /dev/serial/by-id/usb-…
-            rather than /dev/ttyUSB0 — kernel device numbers can renumber across
-            reboots if any other USB serial device is present.
-          '';
-        };
-
-        port = lib.mkOption {
-          type = lib.types.port;
-          default = 8080;
-          description = "Zigbee2MQTT frontend port (host-local; proxied externally).";
-        };
-
-        mqttPort = lib.mkOption {
-          type = lib.types.port;
-          default = 1883;
-          description = "Mosquitto MQTT port (loopback only).";
-        };
-
-        adapter = lib.mkOption {
-          type = lib.types.enum [
-            "zstack"
-            "ember"
-            "deconz"
-            "zigate"
-          ];
-          default = "zstack";
-          description = ''
-            Z2M adapter driver. Sonoff Zigbee 3.0 USB Dongle Plus V1 (CC2652P) → zstack.
-            Sonoff Plus V2 (EFR32MG21) → ember.
-          '';
-        };
+      options.zigbee.device = lib.mkOption {
+        type = lib.types.str;
+        description = ''
+          Stable path to the Zigbee coordinator. Use /dev/serial/by-id/usb-…
+          rather than /dev/ttyUSB0 — kernel device numbers can renumber across
+          reboots if any other USB serial device is present.
+        '';
       };
 
       config = {
@@ -60,7 +36,7 @@
           listeners = [
             {
               address = "127.0.0.1";
-              port = cfg.mqttPort;
+              port = mqttPort;
               omitPasswordAuth = true;
               settings.allow_anonymous = true;
               acl = [ "topic readwrite #" ];
@@ -80,14 +56,16 @@
             # Flip on temporarily via the frontend when pairing a new device.
             permit_join = false;
 
-            mqtt.server = "mqtt://127.0.0.1:${toString cfg.mqttPort}";
+            mqtt.server = "mqtt://127.0.0.1:${toString mqttPort}";
 
             serial = {
               port = cfg.device;
-              inherit (cfg) adapter;
+              # The Sonoff Zigbee 3.0 USB Dongle Plus V1 (CC2652P); the V2
+              # (EFR32MG21) is "ember".
+              adapter = "zstack";
             };
 
-            frontend.port = cfg.port;
+            frontend.port = port;
             advanced = {
               # The default, 11, overlaps Wi-Fi channel 1, where the TP-Link
               # networks run; 25 sits above Wi-Fi channel 11. On a change, Z2M
@@ -113,14 +91,12 @@
         };
 
         reverseProxy.services.zigbee2mqtt = {
-          host = "zigbee2mqtt.home-server";
-          upstream = "127.0.0.1:${toString cfg.port}";
+          upstream = "127.0.0.1:${toString port}";
         };
 
         dashboard.services.zigbee2mqtt = {
           group = "System";
           name = "Zigbee2MQTT";
-          href = "http://zigbee2mqtt.home-server/";
           icon = "zigbee2mqtt.png";
           description = "Zigbee gateway";
         };

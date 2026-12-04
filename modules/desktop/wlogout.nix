@@ -1,3 +1,4 @@
+{ self, ... }:
 {
   flake.modules.homeManager.wlogout =
     {
@@ -35,6 +36,8 @@
       };
     in
     {
+      imports = [ self.modules.homeManager.stylix ];
+
       options.wlogout = {
         launcher = lib.mkOption {
           type = lib.types.package;
@@ -95,7 +98,7 @@
           ];
 
           # Matches rofi and swaync: dark blurred backdrop, base01 cards with
-          # 12px corners, blue accent on focus. Shut down is red on focus.
+          # 16px corners, blue accent on focus. Shut down is red on focus.
           style = ''
             * {
               background-image: none;

@@ -2,7 +2,7 @@
 # mustn't go to a public cache. The caches are declared in `attic.caches`;
 # pushing, and pulling from a private one, takes an
 # `atticd-atticadm make-token` token.
-{ self, ... }:
+{ inputs, self, ... }:
 {
   flake.modules.nixos.attic =
     {
@@ -25,7 +25,10 @@
       capped = lib.filterAttrs (_: c: c.maxSize != null) cfg.caches;
     in
     {
-      imports = [ self.modules.nixos.caddy ];
+      imports = [
+        inputs.agenix.nixosModules.default
+        self.modules.nixos.caddy
+      ];
 
       options.attic.caches = lib.mkOption {
         type = lib.types.attrsOf (
@@ -243,7 +246,6 @@
         };
 
         reverseProxy.services.attic = {
-          host = "attic.home-server";
           upstream = "127.0.0.1:${toString port}";
         };
       };

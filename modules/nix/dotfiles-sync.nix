@@ -7,7 +7,8 @@
       ...
     }:
     let
-      cfg = config.dotfiles-sync;
+      # Minutes between syncs.
+      interval = 15;
 
       syncScript = pkgs.writeShellApplication {
         name = "dotfiles-sync";
@@ -83,12 +84,6 @@
       };
     in
     {
-      options.dotfiles-sync.interval = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = 15;
-        description = "Minutes between syncs.";
-      };
-
       config = lib.mkMerge [
         { home.packages = [ syncScript ]; }
 
@@ -101,11 +96,10 @@
             };
           };
           systemd.user.timers.dotfiles-sync = {
-            Unit.Description = "Sync the dotfiles repo every ${toString cfg.interval} minutes";
+            Unit.Description = "Sync the dotfiles repo every ${toString interval} minutes";
             Timer = {
               OnBootSec = "2min";
-              OnUnitActiveSec = "${toString cfg.interval}min";
-              Persistent = true;
+              OnUnitActiveSec = "${toString interval}min";
             };
             Install.WantedBy = [ "timers.target" ];
           };
@@ -116,7 +110,7 @@
             enable = true;
             config = {
               ProgramArguments = [ (lib.getExe syncScript) ];
-              StartInterval = cfg.interval * 60;
+              StartInterval = interval * 60;
               RunAtLoad = true;
               StandardOutPath = "${config.home.homeDirectory}/Library/Logs/dotfiles-sync.log";
               StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/dotfiles-sync.log";

@@ -39,7 +39,10 @@
       inherit (buttons) on toggle button;
     in
     {
-      imports = [ self.modules.homeManager.wlogout ];
+      imports = with self.modules.homeManager; [
+        stylix
+        wlogout
+      ];
 
       # For integrations that add buttons of their own (swaync-hyprland).
       options.swaync.buttons = lib.mkOption {
@@ -89,7 +92,7 @@
               dnd.text = "Do not disturb";
               mpris = {
                 image-size = 72;
-                # playerctld (enabled for Waybar) re-exports the active player as
+                # playerctld (enabled for the media keys) re-exports the active player as
                 # its own MPRIS name, so every player would show up twice.
                 blacklist = [ "playerctld" ];
               };

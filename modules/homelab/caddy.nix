@@ -18,28 +18,15 @@
         self.modules.nixos.monitoring-options
       ];
 
-      options.reverseProxy = {
-        interface = lib.mkOption {
-          type = lib.types.str;
-          default = "tailscale0";
-          description = "Interface on which port 80 is firewall-allowed.";
-        };
-
-        dnsTarget = lib.mkOption {
-          type = lib.types.nullOr lib.types.str;
-          default = null;
-          description = ''
-            IP that all proxied hostnames should resolve to. If set, downstream
-            DNS modules (e.g. pihole) can read this to auto-create local A records.
-          '';
-        };
-
-        services = lib.mkOption {
-          type = lib.types.attrsOf (
-            lib.types.submodule {
+      options.reverseProxy.services = lib.mkOption {
+        type = lib.types.attrsOf (
+          lib.types.submodule (
+            { name, ... }:
+            {
               options = {
                 host = lib.mkOption {
                   type = lib.types.str;
+                  default = "${name}.home-server";
                   description = "Hostname the service responds to (Host header).";
                 };
                 upstream = lib.mkOption {
@@ -64,22 +51,21 @@
                 };
               };
             }
-          );
-          default = { };
-          description = "Reverse-proxied services keyed by an internal name.";
-        };
+          )
+        );
+        default = { };
+        description = "Reverse-proxied services keyed by an internal name.";
       };
 
       config = {
-        networking.firewall.interfaces.${cfg.interface}.allowedTCPPorts = [ 80 ];
+        # Port 80 is only reachable over the tailnet.
+        networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 80 ];
 
         services.caddy = {
           enable = true;
           # `servers { metrics }` is a global option (not per-vhost) that turns
           # on HTTP request metric collection across all servers Caddy runs.
-          # Without it, only Caddy's own runtime metrics would be exposed. Only
-          # set when monitoring is on — no point collecting metrics nothing
-          # scrapes.
+          # Without it, only Caddy's own runtime metrics would be exposed.
           globalConfig = ''
             servers {
               metrics
@@ -113,7 +99,7 @@
           # silently no-ops on an empty glob but still propagates real chmod
           # failures (permission denied, etc.). The dir-exists guard tolerates
           # first-boot before LogsDirectory creates it.
-          serviceConfig.ExecStartPost = "${pkgs.bash}/bin/bash -c '[ ! -d /var/log/caddy ] || ${pkgs.findutils}/bin/find /var/log/caddy -maxdepth 1 -name \"*.log\" -exec chmod g+r {} +'";
+          serviceConfig.ExecStartPost = "${lib.getExe pkgs.bash} -c '[ ! -d /var/log/caddy ] || ${lib.getExe' pkgs.findutils "find"} /var/log/caddy -maxdepth 1 -name \"*.log\" -exec chmod g+r {} +'";
         };
       };
     };

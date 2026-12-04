@@ -2,7 +2,7 @@
 # Usage:
 #   notify.sh find <title>             print the number of the open issue titled <title>
 #   notify.sh issue <title>            body on stdin; comment on that issue, or open
-#                                      it labelled `agent` for home-server's issue
+#                                      it labelled `agent` for the Mac mini's GitHub
 #                                      agent; prints the issue's URL
 #   notify.sh close <title> <comment>  close that issue, if open
 #   notify.sh telegram <text>          message the TELEGRAM_CHAT_ID chat

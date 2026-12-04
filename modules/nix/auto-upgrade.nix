@@ -1,11 +1,24 @@
-{
-  inputs,
-  self,
-  config,
-  ...
-}:
+{ self, config, ... }:
 let
-  inherit (config) meta;
+  # GitHub's main rather than the local checkout: the flake-update workflow
+  # only commits a flake.lock once every configuration builds, and uncommitted
+  # local work never gets deployed by a timer.
+  inherit (config.meta) repo;
+
+  # The lock a configuration was built from, for upgrade-pending to compare
+  # against main's.
+  lockHash = builtins.hashFile "sha256" (self + "/flake.lock");
+
+  # What the nixos and darwin modules share.
+  etcLock = "dotfiles-lock";
+  system =
+    { lib, ... }:
+    {
+      # Set by the auto-upgrade-telegram aspect.
+      options.autoUpgrade.telegram = lib.mkEnableOption "Telegram messages when the upgrade starts and finishes, through this machine's agentTelegram bot";
+
+      config.environment.etc.${etcLock}.text = lockHash;
+    };
 in
 {
   flake.modules.nixos.auto-upgrade =
@@ -21,8 +34,7 @@ in
       # Read from the system profile rather than /etc: with operation = "boot"
       # the running system stays the old one until a reboot, and comparing
       # against it would rebuild every few hours until then.
-      lockFile = "dotfiles-lock";
-      deployedLock = "/nix/var/nix/profiles/system/etc/${lockFile}";
+      deployedLock = "/nix/var/nix/profiles/system/etc/${etcLock}";
 
       notify =
         phase:
@@ -36,19 +48,12 @@ in
         }";
     in
     {
-      imports = [ self.modules.nixos.primary-user ];
+      imports = [
+        self.modules.nixos.primary-user
+        system
+      ];
 
       options.autoUpgrade = {
-        flake = lib.mkOption {
-          type = lib.types.str;
-          default = meta.repo;
-          description = ''
-            Flake to rebuild from. GitHub's main rather than the local checkout:
-            the flake-update workflow only commits a flake.lock once every host
-            builds, and uncommitted local work never gets deployed by a timer.
-          '';
-        };
-
         operation = lib.mkOption {
           type = lib.types.enum [
             "switch"
@@ -72,25 +77,19 @@ in
         allowReboot = lib.mkEnableOption "rebooting after an upgrade that changed the kernel, initrd or kernel modules";
 
         notify = lib.mkEnableOption "desktop notifications when the upgrade starts and finishes";
-
-        # Set by the auto-upgrade-telegram aspect.
-
-        # Set by the auto-upgrade-telegram aspect.
-        telegram = lib.mkEnableOption "Telegram messages when the upgrade starts and finishes, through this machine's agentTelegram bot";
       };
 
       config = {
         system.autoUpgrade = {
           enable = true;
-          flake = "${cfg.flake}#${config.networking.hostName}";
+          # The gate saw a new flake.lock on main; without this, Nix's cached
+          # copy of the flake (up to an hour old) would be rebuilt instead.
+          flags = [ "--refresh" ];
+          flake = "${repo}#${config.networking.hostName}";
           inherit (cfg) operation allowReboot dates;
           # Hosts that were off (the laptop) catch up on next boot.
           persistent = true;
         };
-
-        # The lock this configuration was built from, for upgrade-pending to
-        # compare against main's.
-        environment.etc.${lockFile}.text = builtins.hashFile "sha256" (inputs.self + "/flake.lock");
 
         systemd.services.nixos-upgrade = lib.mkMerge [
           {
@@ -99,7 +98,7 @@ in
             # notification.
             serviceConfig.ExecCondition = lib.escapeShellArgs [
               (lib.getExe pkgs.upgrade-pending)
-              cfg.flake
+              repo
               deployedLock
             ];
           }
@@ -136,81 +135,58 @@ in
     }:
     let
       cfg = config.autoUpgrade;
-
-      # darwin-rebuild always switches, so /etc is the deployed configuration.
-      lockFile = "dotfiles-lock";
     in
     {
-      options.autoUpgrade = {
-        flake = lib.mkOption {
-          type = lib.types.str;
-          default = meta.repo;
-          description = ''
-            Flake to rebuild from. GitHub's main rather than the local checkout:
-            the flake-update workflow only commits a flake.lock once every host
-            builds, and uncommitted local work never gets deployed by a timer.
-          '';
-        };
-
-        # Set by the auto-upgrade-telegram aspect.
-
-        # Set by the auto-upgrade-telegram aspect.
-        telegram = lib.mkEnableOption "Telegram messages when the upgrade starts and finishes, through this machine's agentTelegram bot";
-      };
+      imports = [ system ];
 
       # nix-darwin has no system.autoUpgrade; this is the launchd equivalent of
-      # the nixos module above.
-      config = {
-        # The lock this configuration was built from, for upgrade-pending to
-        # compare against main's.
-        environment.etc.${lockFile}.text = builtins.hashFile "sha256" (inputs.self + "/flake.lock");
+      # the nixos module above. darwin-rebuild always switches, so /etc holds
+      # the deployed configuration's lock.
 
-        # Run through /run/current-system rather than by store path: activation
-        # reloads a daemon whose plist changed, which would kill the upgrade
-        # mid-switch. With no store paths in it, the plist stays the same.
-        environment.systemPackages = [
-          pkgs.upgrade-pending
-          pkgs.upgrade-notify
+      # Run through /run/current-system rather than by store path: activation
+      # reloads a daemon whose plist changed, which would kill the upgrade
+      # mid-switch. With no store paths in it, the plist stays the same.
+      environment.systemPackages = [
+        pkgs.upgrade-pending
+        pkgs.upgrade-notify
+      ];
+
+      launchd.daemons.auto-upgrade.serviceConfig = {
+        Label = "org.nixos.auto-upgrade";
+        # wait4path: /nix is mounted by a separate launchd job and may not be
+        # there yet if a missed run fires right at boot. darwin-rebuild from
+        # the current system sets its own PATH, which includes Determinate's
+        # nix in /nix/var/nix/profiles/default/bin.
+        ProgramArguments = [
+          "/bin/sh"
+          "-c"
+          ''
+            /bin/wait4path /nix/store
+            bin=/run/current-system/sw/bin
+            # 1 is "nothing new"; anything else is a broken gate, so fail.
+            "$bin/upgrade-pending" "$1" /etc/${etcLock} || { rc=$?; [ "$rc" -eq 1 ] && exit 0; exit "$rc"; }
+            # Notifications never fail the upgrade; launchd has no
+            # ExecStopPost, so the result is passed the way systemd would.
+            notify() { "$bin/upgrade-notify" "$1" "System upgrade" /var/log/auto-upgrade.log Applied || true; }
+            notify start
+            "$bin/darwin-rebuild" switch --refresh --flake "$0" && rc=0 || rc=$?
+            if [ "$rc" -eq 0 ]; then SERVICE_RESULT=success; else SERVICE_RESULT=exit-code; fi
+            export SERVICE_RESULT
+            notify stop
+            exit "$rc"
+          ''
+          "${repo}#${config.networking.hostName}"
+          repo
         ];
-
-        launchd.daemons.auto-upgrade.serviceConfig = {
-          Label = "org.nixos.auto-upgrade";
-          # wait4path: /nix is mounted by a separate launchd job and may not be
-          # there yet if a missed run fires right at boot. darwin-rebuild from
-          # the current system sets its own PATH, which includes Determinate's
-          # nix in /nix/var/nix/profiles/default/bin.
-          ProgramArguments = [
-            "/bin/sh"
-            "-c"
-            ''
-              /bin/wait4path /nix/store
-              bin=/run/current-system/sw/bin
-              # 1 is "nothing new"; anything else is a broken gate, so fail.
-              "$bin/upgrade-pending" "$1" /etc/${lockFile} || { rc=$?; [ "$rc" -eq 1 ] && exit 0; exit "$rc"; }
-              # Notifications never fail the upgrade; launchd has no
-              # ExecStopPost, so the result is passed the way systemd would.
-              notify() { "$bin/upgrade-notify" "$1" "System upgrade" /var/log/auto-upgrade.log Applied || true; }
-              notify start
-              "$bin/darwin-rebuild" switch --refresh --flake "$0" && rc=0 || rc=$?
-              if [ "$rc" -eq 0 ]; then SERVICE_RESULT=success; else SERVICE_RESULT=exit-code; fi
-              export SERVICE_RESULT
-              notify stop
-              exit "$rc"
-            ''
-            "${cfg.flake}#${config.networking.hostName}"
-            cfg.flake
-          ];
-          EnvironmentVariables = lib.mkIf cfg.telegram {
-            TELEGRAM_ENV_FILE = config.age.secrets.agent-telegram.path;
-          };
-          # Every four hours, gated by upgrade-pending like the NixOS hosts: a
-          # flake.lock the flake-update workflow commits late, or after a failed
-          # run is fixed and rerun, deploys within hours instead of a week later.
-          # Intervals missed while asleep coalesce into one run on wake.
-          StartInterval = 4 * 60 * 60;
-          StandardOutPath = "/var/log/auto-upgrade.log";
-          StandardErrorPath = "/var/log/auto-upgrade.log";
+        EnvironmentVariables = lib.mkIf cfg.telegram {
+          TELEGRAM_ENV_FILE = config.age.secrets.agent-telegram.path;
         };
+        # Every four hours, gated by upgrade-pending like the NixOS hosts: a
+        # flake.lock the flake-update workflow commits late, or after a failed
+        # run is fixed and rerun, deploys within hours instead of a week later.
+        StartInterval = 4 * 60 * 60;
+        StandardOutPath = "/var/log/auto-upgrade.log";
+        StandardErrorPath = "/var/log/auto-upgrade.log";
       };
     };
 
@@ -234,7 +210,7 @@ in
 
       checkCommand = lib.escapeShellArgs [
         (lib.getExe pkgs.upgrade-pending)
-        cfg.flake
+        repo
         deployedLock
       ];
 
@@ -272,7 +248,7 @@ in
         );
       };
 
-      switch = "${lib.getExe config.programs.home-manager.package} switch --refresh --flake ${lib.escapeShellArg "${cfg.flake}#${name}"}";
+      switch = "${lib.getExe config.programs.home-manager.package} switch --refresh --flake ${lib.escapeShellArg "${repo}#${name}"}";
 
       notify =
         phase:
@@ -295,8 +271,6 @@ in
         notify = lib.mkEnableOption "desktop notifications when the switch starts and finishes";
 
         # Set by the auto-upgrade-telegram aspect.
-
-        # Set by the auto-upgrade-telegram aspect.
         telegram = lib.mkEnableOption "Telegram messages when the switch starts and finishes, through this machine's agentTelegram bot";
 
         configuration = lib.mkOption {
@@ -305,16 +279,6 @@ in
           description = "This configuration's name in the flake's homeConfigurations, which the timer switches to.";
         };
 
-        flake = lib.mkOption {
-          type = lib.types.str;
-          default = meta.repo;
-          description = ''
-            Flake to switch from. GitHub's main rather than the local checkout:
-            the flake-update workflow only commits a flake.lock once every
-            configuration builds, and uncommitted local work never gets deployed
-            by a timer.
-          '';
-        };
       };
 
       config = lib.mkMerge [
@@ -326,7 +290,7 @@ in
             }
           ];
 
-          xdg.dataFile.${lockFile}.text = builtins.hashFile "sha256" (inputs.self + "/flake.lock");
+          xdg.dataFile.${lockFile}.text = lockHash;
         }
 
         (lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
@@ -356,7 +320,7 @@ in
             };
           };
           systemd.user.timers.home-manager-auto-upgrade = {
-            Unit.Description = "Weekly home-manager switch from the published dotfiles flake";
+            Unit.Description = "Home-manager switch when the published flake.lock changes";
             Timer = {
               # Every four hours, like the NixOS hosts' system.autoUpgrade: a
               # flake.lock the flake-update workflow commits late, or after a
@@ -380,7 +344,6 @@ in
               # stable path keeps the plist identical across generations.
               ProgramArguments = [ "${config.home.profileDirectory}/bin/home-manager-auto-upgrade" ];
               # Every four hours, like the Mac mini's system auto-upgrade.
-              # Intervals missed while asleep coalesce into one run on wake.
               StartInterval = 4 * 60 * 60;
               StandardOutPath = "${config.home.homeDirectory}/Library/Logs/home-manager-auto-upgrade.log";
               StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/home-manager-auto-upgrade.log";

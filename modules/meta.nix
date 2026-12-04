@@ -66,6 +66,23 @@ in
       };
     };
 
+    font = mkOption {
+      type = types.str;
+      default = "Hack Nerd Font";
+      description = "Font family of the greeter and, in its Mono variant, of everything Stylix themes.";
+    };
+
+    # The Mac mini's monitoring daemons, which the Pi proxies to and ships logs
+    # to.
+    ports = mkOption {
+      type = types.attrsOf types.port;
+      default = {
+        grafana = 3000;
+        prometheus = 9090;
+        loki = 3100;
+      };
+    };
+
     wallpaper = mkOption {
       type = types.path;
       default = ../assets/wallpaper.png;

@@ -127,14 +127,15 @@ substitutes the agenix-decrypted hash into `qBittorrent.conf` at start.
 Everything else (save path, seeding limits, host header validation, WG
 interface binding) is declarative in `modules/homelab/qbittorrent.nix`.
 
-**Important:** the qbittorrent module hardcodes `Session\InterfaceAddress` to
-the Mullvad-assigned IP for the WireGuard tunnel (currently `10.75.78.187`).
-This IP is tied to your Mullvad WireGuard key, *not* the exit server — it stays
-stable as long as you don't regenerate the WG key. If you ever rotate the WG
-key, read the new `Address = ...` line from the Mullvad config and update the
-`Session\InterfaceAddress` value in `qbittorrent.nix`. Without this binding,
-qBittorrent silently picks the wrong interface and DHT/peer traffic doesn't go
-through Mullvad.
+`Session\InterfaceAddress`, the Mullvad-assigned IP of the WireGuard tunnel, is
+read from `wg0` every time the service starts, so rotating the WG key needs
+nothing here. Without this binding, qBittorrent silently picks the wrong
+interface and DHT/peer traffic doesn't go through Mullvad.
+
+The login applies to everyone coming through `torrent.home-server`: Caddy is a
+trusted reverse proxy, so qBittorrent judges those requests by the client's
+address. Only what dials it straight from the host over the VPN bridge (the
+Prometheus exporter, the *arr apps) skips it.
 
 ## 7. Jellyfin
 
@@ -501,13 +502,13 @@ traffic out the bridge rather than through Mullvad. Three keys in
 ```nix
 "Session\\Interface" = "wg0";
 "Session\\InterfaceName" = "wg0";
-"Session\\InterfaceAddress" = "10.75.78.187";  # hardcoded Mullvad WG IP
+"Session\\InterfaceAddress" = "WG_INTERFACE_ADDRESS_PLACEHOLDER";
 ```
 
 All three are required; setting only `InterfaceName` causes qBittorrent to
-silently bind to nothing. The `InterfaceAddress` is the Mullvad-assigned IP
-from your WG config's `Address = ...` line — see qBittorrent section above
-for what to do if you ever rotate WG keys.
+silently bind to nothing. The placeholder is replaced at service start with
+the address `wg0` has, the Mullvad-assigned IP from the WG config's
+`Address = ...` line.
 
 ### Firewall openings
 
@@ -515,11 +516,14 @@ Three places where the firewall is opened for cross-namespace traffic. All
 declarative:
 
 - **`networking.firewall.interfaces.wg-br.allowedTCPPorts`** (in `arr.nix`):
-  `7878 8989 8686 8787` — so Prowlarr (in namespace) can reach the *arr apps
+  `7878 8989 8686` — so Prowlarr (in namespace) can reach the *arr apps
   on the host via `wg-br`. Not exposed elsewhere.
 - **`vpnNamespaces.wg.portMappings`** (in `qbittorrent.nix`, `arr.nix`):
-  DNATs PREROUTING for `8080` (qBittorrent UI) and `9696` (Prowlarr UI) so
-  external (caddy) traffic can be forwarded into the namespace.
+  opens `8080` (qBittorrent UI) and `9696` (Prowlarr UI) on the namespace's
+  side of the bridge, which is how Caddy, dialing the namespace address,
+  reaches them. The DNAT rule each mapping also adds on the host matches any
+  interface, but the namespace only routes replies to the bridge subnet, so a
+  LAN or tailnet client hitting those ports directly gets no answer.
 - **`vpnNamespaces.wg.vpn.allowed{TCP,UDP}Ports`** (in `qbittorrent.nix`): accepts inbound
   on `6881` TCP+UDP on `wg0` so DHT replies don't get dropped by the
   namespace's default-DROP INPUT after conntrack expires.

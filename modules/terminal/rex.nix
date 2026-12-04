@@ -6,11 +6,6 @@
 # without the entry; the Macs get the app.
 { inputs, self, ... }:
 {
-  # Rex (1.0.1) decides whether it can start a program through nushell, which
-  # resuming one in a restored pane needs, by having nu exec a hardcoded
-  # `/bin/echo`. NixOS has only /bin/sh, so the probe fails and every resume
-  # logs `reason=shell_unsupported shell=nu`. Drop once Rex's probe finds echo
-  # on PATH.
   flake.modules.nixos.rex =
     {
       config,
@@ -20,7 +15,6 @@
     }:
     let
       rex = inputs.rex.packages.${pkgs.stdenv.hostPlatform.system}.rex;
-      inherit (rex) version;
     in
     {
       imports = [ self.modules.nixos.primary-user ];
@@ -34,30 +28,31 @@
       # dial-stdio` failed with nu::shell::external_command.
       environment.systemPackages = [ rex ];
 
+      # Rex (1.0.1) decides whether it can start a program through nushell,
+      # which resuming one in a restored pane needs, by having nu exec a
+      # hardcoded `/bin/echo`. NixOS has only /bin/sh, so the probe fails and
+      # every resume logs `reason=shell_unsupported shell=nu`. Drop once Rex's
+      # probe finds echo on PATH.
+      systemd.tmpfiles.rules = [ "L+ /bin/echo - - - - ${lib.getExe' pkgs.coreutils "echo"}" ];
+
       assertions = [
         {
-          assertion = version == "1.0.1";
-          message = "rex: now ${version}; check whether its nushell probe still execs a hardcoded /bin/echo (strace -f -e trace=execve a `rex server run` and look for `rex-nu-probe`). If not, drop the /bin/echo link in modules/terminal/rex.nix; otherwise bump this version";
+          assertion = rex.version == "1.0.1";
+          message = "rex: now ${rex.version}; check whether its nushell probe still execs a hardcoded /bin/echo (strace -f -e trace=execve a `rex server run` that restores a session with a resumable program, and look for `rex-nu-probe`). If not, drop the /bin/echo link in modules/terminal/rex.nix; otherwise bump this version";
         }
       ];
-
-      systemd.tmpfiles.rules = [ "L+ /bin/echo - - - - ${lib.getExe' pkgs.coreutils "echo"}" ];
     };
 
   # The flake has no nix-darwin module and only packages the CLI; the app is a
   # signed DMG, so it comes from the cask.
   flake.modules.darwin.rex = {
-    homebrew = {
-      enable = true;
-      casks = [ "rex-app" ];
-    };
+    imports = [ self.modules.darwin.homebrew ];
+
+    homebrew.casks = [ "rex-app" ];
   };
 
   flake.modules.homeManager.rex =
-    {
-      pkgs,
-      ...
-    }:
+    { pkgs, ... }:
     {
       imports = [
         inputs.rex.homeManagerModules.default

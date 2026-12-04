@@ -9,6 +9,7 @@
     }:
     let
       cfg = config.home-assistant-container;
+      dataDir = "/var/lib/home-assistant";
       # Kept current by `nix run .#update-pins`.
       hacs = lib.importJSON ./hacs.json;
       hacsSrc = pkgs.runCommand "hacs-${hacs.version}" { nativeBuildInputs = [ pkgs.unzip ]; } ''
@@ -37,7 +38,7 @@
       '';
 
       # HA packages (https://www.home-assistant.io/docs/configuration/packages/),
-      # one YAML file each, loaded from <dataDir>/packages. The directory is fully
+      # one YAML file each, loaded from ${dataDir}/packages. The directory is fully
       # Nix-owned: it's wiped and repopulated on every start.
       packagesDir = pkgs.linkFarm "ha-packages" (
         lib.mapAttrsToList (name: path: {
@@ -60,25 +61,13 @@
       ];
 
       options.home-assistant-container = {
-        dataDir = lib.mkOption {
-          type = lib.types.str;
-          default = "/var/lib/home-assistant";
-          description = "Directory for Home Assistant persistent configuration.";
-        };
-
-        image = lib.mkOption {
-          type = lib.types.str;
-          default = "ghcr.io/home-assistant/home-assistant:stable";
-          description = "Container image to run.";
-        };
-
         packages = lib.mkOption {
           type = lib.types.attrsOf lib.types.path;
           default = { };
           example = lib.literalExpression "{ dune_weaver = ./home-assistant/dune-weaver.yaml; }";
           description = ''
             Home Assistant packages, as name → YAML file. Installed into
-            <dataDir>/packages and loaded via `homeassistant: packages:`.
+            ${dataDir}/packages and loaded via `homeassistant: packages:`.
             Entities and automations defined here are read-only in the UI.
           '';
         };
@@ -96,7 +85,7 @@
         ];
 
         systemd.tmpfiles.rules = [
-          "d ${cfg.dataDir} 0755 root root -"
+          "d ${dataDir} 0755 root root -"
         ];
 
         # HA's HomeKit Bridge integration assigns each bridge a TCP port starting
@@ -111,14 +100,12 @@
           }
         ];
         reverseProxy.services.home-assistant = {
-          host = "home-assistant.home-server";
           upstream = "127.0.0.1:8123";
         };
 
         dashboard.services.home-assistant = {
           group = "System";
           name = "Home Assistant";
-          href = "http://home-assistant.home-server/";
           icon = "home-assistant.png";
           description = "Home automation";
           widget = {
@@ -129,10 +116,10 @@
         };
 
         virtualisation.oci-containers.containers.home-assistant = {
-          inherit (cfg) image;
+          image = "ghcr.io/home-assistant/home-assistant:stable";
           autoStart = true;
           volumes = [
-            "${cfg.dataDir}:/config"
+            "${dataDir}:/config"
             "/etc/localtime:/etc/localtime:ro"
             "/run/dbus:/run/dbus"
           ];
@@ -160,10 +147,10 @@
             RemainAfterExit = true;
           };
           script = ''
-            install -d -m 0755 ${cfg.dataDir}/custom_components
-            rm -rf ${cfg.dataDir}/custom_components/hacs
-            cp -r ${hacsSrc} ${cfg.dataDir}/custom_components/hacs
-            chmod -R u+w ${cfg.dataDir}/custom_components/hacs
+            install -d -m 0755 ${dataDir}/custom_components
+            rm -rf ${dataDir}/custom_components/hacs
+            cp -r ${hacsSrc} ${dataDir}/custom_components/hacs
+            chmod -R u+w ${dataDir}/custom_components/hacs
           '';
         };
 
@@ -176,21 +163,21 @@
             RemainAfterExit = true;
           };
           script = ''
-            rm -rf ${cfg.dataDir}/packages
-            install -d -m 0755 ${cfg.dataDir}/packages
-            cp -L ${packagesDir}/*.yaml ${cfg.dataDir}/packages/
-            chmod 0644 ${cfg.dataDir}/packages/*.yaml
+            rm -rf ${dataDir}/packages
+            install -d -m 0755 ${dataDir}/packages
+            cp -L ${packagesDir}/*.yaml ${dataDir}/packages/
+            chmod 0644 ${dataDir}/packages/*.yaml
 
-            config=${cfg.dataDir}/configuration.yaml
+            config=${dataDir}/configuration.yaml
             # Same idempotent-append approach as the prometheus include below,
             # seeding default_config on a fresh install. Bail out loudly if a
             # `homeassistant:` block was added by hand, rather than writing a
             # duplicate key HA would refuse to parse.
             [ -f "$config" ] || printf 'default_config:\n' > "$config"
-            if ! ${pkgs.gnugrep}/bin/grep -Eq '^homeassistant:' "$config"; then
+            if ! ${lib.getExe pkgs.gnugrep} -Eq '^homeassistant:' "$config"; then
               printf '\n# Managed by the dotfiles flake (the home-assistant aspect).\nhomeassistant:\n  packages: !include_dir_named packages\n' \
                 >> "$config"
-            elif ! ${pkgs.gnugrep}/bin/grep -Eq '^\s+packages: !include_dir_named packages' "$config"; then
+            elif ! ${lib.getExe pkgs.gnugrep} -Eq '^\s+packages: !include_dir_named packages' "$config"; then
               echo "configuration.yaml has a homeassistant: block without the packages include" >&2
               exit 1
             fi
@@ -207,14 +194,16 @@
           description = "Install Prometheus integration config for HA";
           wantedBy = [ "podman-home-assistant.service" ];
           before = [ "podman-home-assistant.service" ];
+          # Both edit configuration.yaml.
+          after = [ "home-assistant-packages.service" ];
           serviceConfig = {
             Type = "oneshot";
             RemainAfterExit = true;
           };
           script = ''
-            install -m 0644 ${prometheusYaml} ${cfg.dataDir}/prometheus.yaml
+            install -m 0644 ${prometheusYaml} ${dataDir}/prometheus.yaml
 
-            config=${cfg.dataDir}/configuration.yaml
+            config=${dataDir}/configuration.yaml
 
             # Fresh install: HA hasn't booted yet, so configuration.yaml doesn't
             # exist. Seed it with default_config (what HA itself writes on first
@@ -229,7 +218,7 @@
             # key already (in any form). Matching on `^prometheus:` catches both
             # `prometheus: !include …` and inline `prometheus:` blocks, avoiding
             # the duplicate-key parse error HA would otherwise hit.
-            if ! ${pkgs.gnugrep}/bin/grep -Eq '^prometheus:' "$config"; then
+            if ! ${lib.getExe pkgs.gnugrep} -Eq '^prometheus:' "$config"; then
               printf '\n# Managed by the dotfiles flake (the home-assistant aspect).\nprometheus: !include prometheus.yaml\n' \
                 >> "$config"
             fi
@@ -240,7 +229,8 @@
         systemd.services.podman-home-assistant.restartTriggers = [
           prometheusYaml
         ]
-        ++ lib.optional (cfg.packages != { }) packagesDir;
+        ++ lib.optional (cfg.packages != { }) packagesDir
+        ++ lib.optional cfg.hacs.enable hacsSrc;
 
         monitoring.exporters.home-assistant = {
           port = 8123;
