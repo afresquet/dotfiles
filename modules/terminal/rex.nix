@@ -44,6 +44,20 @@
       self.modules.homeManager.ssh
     ];
 
-    programs.rex.enable = true;
+    programs.rex = {
+      enable = true;
+
+      # Programs that don't report their own session, so Rex detects them in
+      # a pane's foreground and starts them again after a server restart.
+      # `rex.match.any` needs at least one argument, hence the separate bare
+      # rules; a flag (`-x`) stops the restore, since no flags are listed.
+      config = ''
+        rex.set("resume.trust.hx", { command = { "hx", rex.match.any }, detect = true })
+        rex.set("resume.trust.hx-bare", { command = { "hx" }, detect = true })
+        rex.set("resume.trust.lazygit", { command = { "lazygit", rex.match.any }, detect = true })
+        rex.set("resume.trust.lazygit-bare", { command = { "lazygit" }, detect = true })
+        rex.set("resume.trust.hunk", { command = { "hunk", rex.match.any }, detect = true })
+      '';
+    };
   };
 }
