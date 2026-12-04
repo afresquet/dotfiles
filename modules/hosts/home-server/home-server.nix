@@ -259,6 +259,7 @@ in
               alvaroLaptop
               alvarosMacMini
               alvaroPhone
+              rexPhone
               heeler
             ];
           };

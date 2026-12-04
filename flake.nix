@@ -52,6 +52,12 @@
         systems.follows = "systems";
       };
     };
+    # Prebuilt release binaries; the channel URL locks to an immutable
+    # per-release tarball.
+    rex = {
+      url = "https://pkgs.superlogical.com/rex/nix/stable.tar.gz";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     treefmt-nix = {
       url = "github:numtide/treefmt-nix";
       inputs.nixpkgs.follows = "nixpkgs";

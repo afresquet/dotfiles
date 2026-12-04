@@ -56,6 +56,7 @@ in
         lazygit
         nh
         pay-respects
+        rex
         ripgrep
         sd
         bash

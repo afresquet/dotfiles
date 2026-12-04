@@ -32,6 +32,7 @@ in
             alvaroDesktop
             alvarosMacMini
             alvaroPhone
+            rexPhone
             heeler
           ];
 

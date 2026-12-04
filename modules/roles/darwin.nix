@@ -1,4 +1,4 @@
-# What both Macs share: Determinate Nix, this flake's binary cache and its
+# What both Macs share: Determinate Nix, this flake's binary cache, Rex and its
 # overlays. The rest of a Mac (Tailscale, auto-upgrade, agenix secrets) is the
 # Mac mini's alone; the work MacBook only gets its home config, updated by
 # hand.
@@ -17,6 +17,7 @@ in
     imports = [
       inputs.determinate.darwinModules.default
       self.modules.darwin.cachix
+      self.modules.darwin.rex
     ];
 
     nixpkgs.overlays = [

@@ -35,6 +35,7 @@ in
             alvaroDesktop
             alvaroLaptop
             alvaroPhone
+            rexPhone
             heeler
           ];
 
