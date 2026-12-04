@@ -4,11 +4,11 @@
     {
       lib,
       config,
-      pkgs,
       ...
     }:
     let
       cfg = config.reverseProxy;
+      inherit (config.services.caddy) logDir;
       # Tailnet-only Caddy listener exposing /metrics. The admin endpoint
       # (port 2019) stays bound to localhost for security.
       metricsPort = 9101;
@@ -57,6 +57,24 @@
         description = "Reverse-proxied services keyed by an internal name.";
       };
 
+      # Caddy creates its access logs 0600 whatever the unit's umask, and Alloy
+      # reads them through the caddy group. The default path with a mode added,
+      # for every vhost, whichever aspect declares it.
+      options.services.caddy.virtualHosts = lib.mkOption {
+        type = lib.types.attrsOf (
+          lib.types.submodule (
+            { config, ... }:
+            {
+              logFormat = ''
+                output file ${logDir}/access-${lib.replaceStrings [ "/" " " ] [ "_" "_" ] config.hostName}.log {
+                  mode 0640
+                }
+              '';
+            }
+          )
+        );
+      };
+
       config = {
         # Port 80 is only reachable over the tailnet.
         networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 80 ];
@@ -89,18 +107,6 @@
         # Mac-side Prometheus scrapes it without the monitoring module needing
         # to know about Caddy.
         monitoring.exporters.caddy.port = metricsPort;
-
-        systemd.services.caddy = {
-          # Default UMask is 0077 → access logs land at 0600, so other services
-          # in the `caddy` group can't tail them. 0027 → 0640.
-          serviceConfig.UMask = "0027";
-          # Existing files keep their old mode after a UMask change; reset them
-          # on each start so the group-read bit becomes consistent. `find -exec`
-          # silently no-ops on an empty glob but still propagates real chmod
-          # failures (permission denied, etc.). The dir-exists guard tolerates
-          # first-boot before LogsDirectory creates it.
-          serviceConfig.ExecStartPost = "${lib.getExe pkgs.bash} -c '[ ! -d /var/log/caddy ] || ${lib.getExe' pkgs.findutils "find"} /var/log/caddy -maxdepth 1 -name \"*.log\" -exec chmod g+r {} +'";
-        };
       };
     };
 }
