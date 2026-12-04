@@ -16,15 +16,14 @@ in
     {
       lib,
       config,
-      pkgs,
       ...
     }:
     {
-      home.packages = [ pkgs.nh ];
+      programs.nh.enable = true;
 
       home.shellAliases =
         let
-          nh = lib.getExe pkgs.nh;
+          nh = lib.getExe config.programs.nh.package;
           local = "${config.home.homeDirectory}/dotfiles";
         in
         {

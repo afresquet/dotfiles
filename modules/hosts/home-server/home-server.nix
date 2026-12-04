@@ -312,6 +312,10 @@ in
         home.stateVersion = "25.05";
 
         programs.helix.settings.editor.clipboard-provider = "termcode";
+
+        # nh 4.5 activates through `systemd-run --output=cat`, which the
+        # stable systemd this system runs doesn't know; use the system's nh.
+        programs.nh.package = self.nixosConfigurations.Home-Server.config.programs.nh.package;
       }
     ];
   };
