@@ -11,7 +11,6 @@
         bambu-studio
         orca-slicer
         prusa-slicer
-        openscad-unstable
       ];
 
       allowedUnfree = [ "bambu-studio" ];
