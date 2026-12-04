@@ -14,9 +14,15 @@
   flake.modules.nixos.rex =
     { lib, pkgs, ... }:
     let
-      inherit (inputs.rex.packages.${pkgs.stdenv.hostPlatform.system}.rex) version;
+      rex = inputs.rex.packages.${pkgs.stdenv.hostPlatform.system}.rex;
+      inherit (rex) version;
     in
     {
+      # Tailscale SSH gives NixOS logins a fixed PATH without ~/.nix-profile/bin,
+      # where the home-manager rex lives, so the apps' `rex __internal
+      # dial-stdio` failed with nu::shell::external_command.
+      environment.systemPackages = [ rex ];
+
       assertions = [
         {
           assertion = version == "1.0.1";
