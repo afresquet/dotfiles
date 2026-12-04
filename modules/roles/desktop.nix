@@ -46,6 +46,7 @@ in
         network
         printing
         sddm
+        rex-rune
       ];
 
       # A desktop is used during the day: stage the upgrade for the next boot
@@ -151,6 +152,7 @@ in
         librepods
         firefoxpwa
         ghostty
+        rex-rune
         obs-studio
         remmina
         rofi
