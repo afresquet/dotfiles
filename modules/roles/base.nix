@@ -15,6 +15,7 @@ in
       avahi
       bluetooth
       nushell
+      rex
       ssh
       tailscale
     ];
@@ -58,6 +59,8 @@ in
         nh
         pay-respects
         rex
+        rex-claude
+        rex-codex
         ripgrep
         sd
         bash

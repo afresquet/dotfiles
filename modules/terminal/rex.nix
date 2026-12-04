@@ -6,6 +6,27 @@
 # without the entry; the Macs get the app.
 { inputs, self, ... }:
 {
+  # Rex (1.0.1) decides whether it can start a program through nushell, which
+  # resuming one in a restored pane needs, by having nu exec a hardcoded
+  # `/bin/echo`. NixOS has only /bin/sh, so the probe fails and every resume
+  # logs `reason=shell_unsupported shell=nu`. Drop once Rex's probe finds echo
+  # on PATH.
+  flake.modules.nixos.rex =
+    { lib, pkgs, ... }:
+    let
+      inherit (inputs.rex.packages.${pkgs.stdenv.hostPlatform.system}.rex) version;
+    in
+    {
+      assertions = [
+        {
+          assertion = version == "1.0.1";
+          message = "rex: now ${version}; check whether its nushell probe still execs a hardcoded /bin/echo (strace -f -e trace=execve a `rex server run` and look for `rex-nu-probe`). If not, drop the /bin/echo link in modules/terminal/rex.nix; otherwise bump this version";
+        }
+      ];
+
+      systemd.tmpfiles.rules = [ "L+ /bin/echo - - - - ${lib.getExe' pkgs.coreutils "echo"}" ];
+    };
+
   # The flake has no nix-darwin module and only packages the CLI; the app is a
   # signed DMG, so it comes from the cask.
   flake.modules.darwin.rex = {

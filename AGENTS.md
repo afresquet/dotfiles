@@ -215,7 +215,7 @@ which publishes a module for each platform it touches through flake-parts'
 
 | Aspect | Imports | Used by |
 |--------|---------|---------|
-| `nixos.base` | allowed-unfree, primary-user, auto-upgrade, cachix, avahi, bluetooth, nushell, ssh, tailscale; the overlays | every NixOS host |
+| `nixos.base` | allowed-unfree, primary-user, auto-upgrade, cachix, avahi, bluetooth, nushell, rex, ssh, tailscale; the overlays | every NixOS host |
 | `nixos.desktop` | `base`, GUI programs, gaming, audio, SDDM, Hyprland, ... | desktop, laptop |
 | `nixos.server` | `base`, pihole, caddy, dashboard, monitoring | the Pi (its apps are listed in its host file) |
 | `darwin.base` | Determinate Nix and its shared settings, cachix, nushell, the overlays, stateVersion and platform | both Macs |
