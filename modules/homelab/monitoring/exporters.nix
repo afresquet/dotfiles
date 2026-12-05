@@ -81,6 +81,13 @@
         enable = true;
         listenAddress = "0.0.0.0";
         port = ports.cadvisor;
+        # No podman factory: it reads container metadata from c/storage's
+        # containers.json, but oci-containers runs everything with --rm, so
+        # podman records them in volatile-containers.json and the factory
+        # fails on every container each minute ("Failed to create existing
+        # container"). The raw factory still tracks each
+        # podman-<name>.service cgroup, which the relabel below uses.
+        extraOptions = [ "-podman=unix:///dev/null" ];
       };
 
       monitoring.exporters = {
