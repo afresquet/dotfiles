@@ -51,6 +51,13 @@ in
     keys.homeServer
     keys.homeServerHost
   ];
+  # CouchDB admin for Obsidian LiveSync: an INI fragment, `[admins]` then
+  # `admin = <password>`.
+  "couchdb-admin.age".publicKeys = [
+    keys.afresquet
+    keys.homeServer
+    keys.homeServerHost
+  ];
   # Desktop MAC address for wake-desktop: raw single-line file.
   "desktop-mac.age".publicKeys = [
     keys.afresquet

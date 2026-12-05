@@ -36,6 +36,7 @@ in
             explo
             jellyfin
             attic
+            obsidian-livesync
             auto-upgrade-telegram
           ];
 
