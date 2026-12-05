@@ -1,4 +1,12 @@
-{ inputs, self, ... }:
+{
+  inputs,
+  self,
+  config,
+  ...
+}:
+let
+  inherit (config.meta) domain;
+in
 {
   flake.modules.nixos.qbittorrent =
     {
@@ -147,7 +155,7 @@
       };
 
       reverseProxy.services.qbittorrent = {
-        host = "torrent.home-server";
+        host = "torrent.${domain}";
         # When confined to the VPN namespace, caddy can't reach 127.0.0.1:<port>
         # (vpn-confinement only DNATs PREROUTING traffic). Proxy via the
         # namespace's bridge-side address instead.

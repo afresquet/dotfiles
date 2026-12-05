@@ -91,7 +91,7 @@
           environmentFile = config.age.secrets.attic-server.path;
           settings = {
             listen = "127.0.0.1:${toString port}";
-            api-endpoint = "http://attic.home-server/";
+            api-endpoint = "https://${config.reverseProxy.services.attic.host}/";
             # Chunks on the HDD; the SQLite database stays in /var/lib/atticd.
             storage = {
               type = "local";

@@ -194,8 +194,8 @@ in
         [server]
         http_addr = ${cfg.bindAddress}
         http_port = ${toString port}
-        domain = grafana.home-server
-        root_url = http://grafana.home-server/
+        domain = ${piConfig.reverseProxy.services.grafana.host}
+        root_url = https://${piConfig.reverseProxy.services.grafana.host}/
 
         [users]
         allow_sign_up = false

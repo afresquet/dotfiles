@@ -33,7 +33,7 @@ in
       # entry (probePath = null skips one). DNS resolution happens on the Pi,
       # where blackbox runs, so any hostname Pi-hole serves works.
       hostsToProbe = lib.concatMap (
-        svc: lib.optional (svc.probePath != null) "http://${svc.host}${svc.probePath}"
+        svc: lib.optional (svc.probePath != null) "https://${svc.host}${svc.probePath}"
       ) (lib.attrValues piConfig.reverseProxy.services);
 
       prometheusConfig = pkgs.writeText "prometheus.yml" (
@@ -141,7 +141,7 @@ in
             "--storage.tsdb.path=${dataDir}"
             "--storage.tsdb.retention.time=${retention}"
             "--web.listen-address=${cfg.bindAddress}:${toString port}"
-            "--web.external-url=http://prometheus.home-server/"
+            "--web.external-url=https://${piConfig.reverseProxy.services.prometheus.host}/"
           ];
         WorkingDirectory = dataDir;
         RunAtLoad = true;

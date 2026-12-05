@@ -1,4 +1,12 @@
-{ inputs, self, ... }:
+{
+  inputs,
+  self,
+  config,
+  ...
+}:
+let
+  inherit (config.meta) domain;
+in
 {
   flake.modules.nixos.dashboard =
     { lib, config, ... }:
@@ -60,7 +68,7 @@
                   };
                   href = lib.mkOption {
                     type = lib.types.str;
-                    default = "http://${config.reverseProxy.services.${name}.host}/";
+                    default = "https://${config.reverseProxy.services.${name}.host}/";
                     defaultText = lib.literalExpression "the service's reverseProxy.services host";
                     description = "URL the tile links to.";
                   };
@@ -104,7 +112,9 @@
           listenPort = port;
           openFirewall = false;
           environmentFiles = [ config.age.secrets.homepage-api-keys.path ];
-          allowedHosts = "home-server,dashboard.home-server";
+          allowedHosts = lib.concatStringsSep "," (
+            config.reverseProxy.services.dashboard.aliases ++ [ config.reverseProxy.services.dashboard.host ]
+          );
 
           settings = {
             title = "Home Server";
@@ -192,7 +202,7 @@
         };
 
         reverseProxy.services.dashboard = {
-          aliases = [ "home-server" ];
+          aliases = [ domain ];
           upstream = "127.0.0.1:${toString port}";
         };
       };

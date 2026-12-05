@@ -40,6 +40,7 @@ agenix -e <name>.age
 | `qbittorrent-webuipw.age`       | the PBKDF2 hash *only* (see qBittorrent section below)     |
 | `mullvad-wg.age`                | full Mullvad WireGuard config (`[Interface]` + `[Peer]`). **Override `DNS = 10.64.0.1` with `DNS = 1.1.1.1`** — Mullvad's own DNS sinkholes torrent indexers to `127.0.0.1`. See VPN namespace section below. |
 | `explo-env.age`                 | `KEY=value` env for the Explo container (see §12). Ships with placeholder values that prevent Explo from doing anything useful until you `agenix -e` it. |
+| `cloudflare-dns.age`             | `CLOUDFLARE_DNS_API_TOKEN=...`: a Cloudflare API token with Zone → DNS → Edit on `afresquet.com`, for the `*.home.afresquet.com` certificate (DNS challenge, so nothing is exposed publicly). |
 
 After creating any new `.age` file: `git add` it so the flake can see it, then
 `nixos-rebuild switch`.
@@ -53,8 +54,13 @@ In the [Tailscale admin console](https://login.tailscale.com/admin/dns):
 - Toggle **Override local DNS** on
 
 This makes all tailnet clients route DNS through Pi-hole. The
-`pihole.home-server`, `home-assistant.home-server`, etc. records are generated
+`pihole.home.afresquet.com`, `home-assistant.home.afresquet.com`, etc. records are generated
 declaratively via `FTLCONF_dns_hosts`, so no Pi-hole UI clicking needed.
+
+Services are served over HTTPS at `<service>.home.afresquet.com` (the dashboard
+also at `home.afresquet.com`) with a Let's Encrypt wildcard certificate. These
+names exist only in Pi-hole, pointing at the Pi's tailnet IP, and Caddy listens
+on tailscale0 only: nothing is reachable from the internet.
 
 ## 3. Router (Livebox 7)
 
@@ -64,8 +70,7 @@ declaratively via `FTLCONF_dns_hosts`, so no Pi-hole UI clicking needed.
 
 ## 4. Pi-hole
 
-Reachable as `http://home-server/` (Tailscale MagicDNS aliases bare hostname to
-the Pi-hole vhost) or `http://pihole.home-server/`.
+Reachable as `https://pihole.home.afresquet.com/admin/`.
 
 - Login password is whatever's in `pihole-webpassword.age`.
 - No other config required — DNS records, upstreams, listening mode all
@@ -73,7 +78,7 @@ the Pi-hole vhost) or `http://pihole.home-server/`.
 
 ## 5. Home Assistant
 
-URL: `http://home-assistant.home-server/`
+URL: `https://home-assistant.home.afresquet.com/`
 
 1. First-run wizard: create admin user, pick location/timezone.
 2. Skip integration prompts — set those up later.
@@ -95,7 +100,7 @@ URL: `http://home-assistant.home-server/`
 
 ## 6. qBittorrent
 
-URL: `http://torrent.home-server/`
+URL: `https://torrent.home.afresquet.com/`
 
 First-time password bootstrap (only needed for the very first run, or if you
 ever wipe `qbittorrent-webuipw.age`):
@@ -132,14 +137,14 @@ read from `wg0` every time the service starts, so rotating the WG key needs
 nothing here. Without this binding, qBittorrent silently picks the wrong
 interface and DHT/peer traffic doesn't go through Mullvad.
 
-The login applies to everyone coming through `torrent.home-server`: Caddy is a
+The login applies to everyone coming through `torrent.home.afresquet.com`: Caddy is a
 trusted reverse proxy, so qBittorrent judges those requests by the client's
 address. Only what dials it straight from the host over the VPN bridge (the
 Prometheus exporter, the *arr apps) skips it.
 
 ## 7. Jellyfin
 
-URL: `http://jellyfin.home-server/` (or `http://<lan-ip>:8096/` for casting from
+URL: `https://jellyfin.home.afresquet.com/` (or `http://<lan-ip>:8096/` for casting from
 TVs / phones on the LAN).
 
 1. First-run wizard: pick language, create admin user.
@@ -157,7 +162,7 @@ TVs / phones on the LAN).
 
 ## 8. Prowlarr
 
-URL: `http://prowlarr.home-server/`
+URL: `https://prowlarr.home.afresquet.com/`
 
 1. First-run: create user/password.
 2. **Indexers → +** → add the trackers you want (1337x, EZTV, YTS, etc.).
@@ -183,9 +188,9 @@ Each has its own UI:
 
 | App     | URL                            | Root folder              |
 |---------|--------------------------------|--------------------------|
-| Sonarr  | `http://sonarr.home-server/`   | `/mnt/hdd/media/tv`      |
-| Radarr  | `http://radarr.home-server/`   | `/mnt/hdd/media/movies`  |
-| Lidarr  | `http://lidarr.home-server/`   | `/mnt/hdd/media/music`   |
+| Sonarr  | `https://sonarr.home.afresquet.com/`   | `/mnt/hdd/media/tv`      |
+| Radarr  | `https://radarr.home.afresquet.com/`   | `/mnt/hdd/media/movies`  |
+| Lidarr  | `https://lidarr.home.afresquet.com/`   | `/mnt/hdd/media/music`   |
 
 For **each** app:
 
@@ -223,7 +228,7 @@ Settings → General → Security, flip Authentication back to **Forms**.
 
 ## 10. Bazarr
 
-URL: `http://bazarr.home-server/`
+URL: `https://bazarr.home.afresquet.com/`
 
 1. Default login: `admin` / `admin` — **change immediately** in
    Settings → General.
@@ -238,7 +243,7 @@ URL: `http://bazarr.home-server/`
 
 ## 11. Navidrome
 
-URL: `http://navidrome.home-server/`
+URL: `https://navidrome.home.afresquet.com/`
 
 Subsonic-compatible streaming server pointed at `/mnt/hdd/media/music`. Runs as
 the native `navidrome` user (added to the `media` group for read access).
@@ -250,11 +255,11 @@ the native `navidrome` user (added to the `media` group for read access).
    About → Server Status** or via `journalctl -u navidrome -f`.
 3. Optional: **Settings → Personal → Last.fm** to scrobble plays.
 4. Subsonic clients (DSub, play:Sub, Symfonium, Substreamer, Tempo, etc.):
-   server `http://navidrome.home-server`, your admin credentials.
+   server `https://navidrome.home.afresquet.com`, your admin credentials.
 
 ## 12. Explo
 
-URL: `http://explo.home-server/`
+URL: `https://explo.home.afresquet.com/`
 
 ListenBrainz-driven music auto-discovery — Explo pulls Weekly Exploration /
 Weekly Jams / Daily Jams from your ListenBrainz account, has **slskd**
@@ -306,7 +311,7 @@ Navidrome's `MusicFolder` so the next scan picks them up.
 
 ### First-run UI walkthrough
 
-1. Visit `http://explo.home-server/` and log in with the `UI_USERNAME` /
+1. Visit `https://explo.home.afresquet.com/` and log in with the `UI_USERNAME` /
    `UI_PASSWORD` from the env secret.
 2. **Schedules** tab: confirm or tweak when each playlist runs (Weekly
    Exploration defaults to Tuesday 00:15, Weekly Jams to Monday 00:30, Daily
@@ -334,7 +339,7 @@ Navidrome's `MusicFolder` so the next scan picks them up.
 
 ## 13. slskd
 
-URL: `http://slskd.home-server/`
+URL: `https://slskd.home.afresquet.com/`
 
 Soulseek client used as Explo's download backend (§12) and reachable manually
 for ad-hoc searches. Runs in the **wg VPN namespace** alongside qBittorrent
@@ -404,7 +409,7 @@ YAML says.
 ### Notes
 
 - The web UI is reverse-proxied via caddy → `192.168.15.1:5030` (namespace
-  bridge), so `http://slskd.home-server/` works from any tailnet client even
+  bridge), so `https://slskd.home.afresquet.com/` works from any tailnet client even
   though slskd itself is namespaced.
 - Don't override `directories.downloads` / `directories.incomplete` in
   `slskd.yml` — env vars from the module take precedence, and you'd be
@@ -418,7 +423,7 @@ YAML says.
 
 ## 14. Jellyseerr
 
-URL: `http://jellyseerr.home-server/`
+URL: `https://jellyseerr.home.afresquet.com/`
 
 1. First-run: **Sign in with Jellyfin** → enter
    - Jellyfin URL: `http://127.0.0.1:8096`

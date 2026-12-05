@@ -19,10 +19,7 @@ in
       dataDir = "/var/lib/pihole";
       # Localhost port of the admin UI, which Caddy proxies.
       adminPort = 8081;
-      proxy = config.reverseProxy;
-      proxyHostnames = lib.concatLists (
-        lib.mapAttrsToList (_: svc: [ svc.host ] ++ svc.aliases) proxy.services
-      );
+      proxyHostnames = config.reverseProxy.hostnames;
 
       # Forward queries for the user's Tailscale MagicDNS suffix to tailscaled's
       # local resolver, so hostnames like alvaros-mac-mini.<suffix> resolve from
@@ -149,7 +146,7 @@ in
       dashboard.services.pihole = {
         group = "Network";
         name = "Pi-hole";
-        href = "http://pihole.home-server/admin/";
+        href = "https://${config.reverseProxy.services.pihole.host}/admin/";
         icon = "pi-hole.png";
         description = "DNS sinkhole";
         widget = {

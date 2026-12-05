@@ -20,7 +20,7 @@ pkgs.writeShellApplication {
       \$HOME/dotfiles/modules/homelab/monitoring/dashboards/<uid>.json
 
     Env vars:
-      GRAFANA_URL       (default: http://grafana.home-server)
+      GRAFANA_URL       (default: https://grafana.home.afresquet.com)
       GRAFANA_USERNAME  (default: admin)
       GRAFANA_PASSWORD  (required; falls back to /run/agenix/grafana-password)
     EOF
@@ -29,7 +29,7 @@ pkgs.writeShellApplication {
 
     uid="$1"
     out="''${2:-$HOME/dotfiles/modules/homelab/monitoring/dashboards/$uid.json}"
-    grafana_url="''${GRAFANA_URL:-http://grafana.home-server}"
+    grafana_url="''${GRAFANA_URL:-https://grafana.home.afresquet.com}"
     grafana_user="''${GRAFANA_USERNAME:-admin}"
 
     if [ -z "''${GRAFANA_PASSWORD:-}" ] && [ -r /run/agenix/grafana-password ]; then

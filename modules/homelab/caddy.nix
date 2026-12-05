@@ -1,11 +1,15 @@
-{ self, ... }:
+{
+  inputs,
+  self,
+  config,
+  ...
+}:
+let
+  inherit (config.meta) domain;
+in
 {
   flake.modules.nixos.caddy =
-    {
-      lib,
-      config,
-      ...
-    }:
+    { lib, config, ... }:
     let
       cfg = config.reverseProxy;
       inherit (config.services.caddy) logDir;
@@ -15,46 +19,60 @@
     in
     {
       imports = [
+        inputs.agenix.nixosModules.default
         self.modules.nixos.monitoring-options
       ];
 
-      options.reverseProxy.services = lib.mkOption {
-        type = lib.types.attrsOf (
-          lib.types.submodule (
-            { name, ... }:
-            {
-              options = {
-                host = lib.mkOption {
-                  type = lib.types.str;
-                  default = "${name}.home-server";
-                  description = "Hostname the service responds to (Host header).";
+      options.reverseProxy = {
+        services = lib.mkOption {
+          type = lib.types.attrsOf (
+            lib.types.submodule (
+              { name, ... }:
+              {
+                options = {
+                  host = lib.mkOption {
+                    type = lib.types.str;
+                    default = "${name}.${domain}";
+                    description = "Hostname the service responds to (Host header).";
+                  };
+                  upstream = lib.mkOption {
+                    type = lib.types.str;
+                    description = "Upstream address:port caddy proxies to.";
+                  };
+                  aliases = lib.mkOption {
+                    type = lib.types.listOf lib.types.str;
+                    default = [ ];
+                    description = ''
+                      Extra hostnames that should resolve to this service. The
+                      certificate covers `*.${domain}` and `${domain}` only.
+                    '';
+                  };
+                  probePath = lib.mkOption {
+                    type = lib.types.nullOr lib.types.str;
+                    default = "/";
+                    description = ''
+                      Path the blackbox HTTP probe should hit (relative to host).
+                      Set to `null` to opt out of probing (e.g. if the service has
+                      no health-checkable endpoint or self-probing creates a loop).
+                      Override per-service when `/` doesn't return a 2xx/3xx (e.g.
+                      Pi-hole's UI lives under `/admin/`).
+                    '';
+                  };
                 };
-                upstream = lib.mkOption {
-                  type = lib.types.str;
-                  description = "Upstream address:port caddy proxies to.";
-                };
-                aliases = lib.mkOption {
-                  type = lib.types.listOf lib.types.str;
-                  default = [ ];
-                  description = "Extra hostnames that should resolve to this service.";
-                };
-                probePath = lib.mkOption {
-                  type = lib.types.nullOr lib.types.str;
-                  default = "/";
-                  description = ''
-                    Path the blackbox HTTP probe should hit (relative to host).
-                    Set to `null` to opt out of probing (e.g. if the service has
-                    no health-checkable endpoint or self-probing creates a loop).
-                    Override per-service when `/` doesn't return a 2xx/3xx (e.g.
-                    Pi-hole's UI lives under `/admin/`).
-                  '';
-                };
-              };
-            }
-          )
-        );
-        default = { };
-        description = "Reverse-proxied services keyed by an internal name.";
+              }
+            )
+          );
+          default = { };
+          description = "Reverse-proxied services keyed by an internal name.";
+        };
+
+        # For Pi-hole, which resolves them to the Pi.
+        hostnames = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          readOnly = true;
+          default = lib.concatMap (svc: [ svc.host ] ++ svc.aliases) (lib.attrValues cfg.services);
+          description = "Every hostname Caddy serves.";
+        };
       };
 
       # Caddy creates its access logs 0600 whatever the unit's umask, and Alloy
@@ -76,8 +94,30 @@
       };
 
       config = {
-        # Port 80 is only reachable over the tailnet.
-        networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 80 ];
+        # Only reachable over the tailnet. Port 80 only redirects to HTTPS.
+        networking.firewall.interfaces.tailscale0.allowedTCPPorts = [
+          80
+          443
+        ];
+
+        # A wildcard certificate through Cloudflare's DNS, so nothing needs to
+        # be reachable from the internet. Caddy can't do DNS challenges
+        # without a plugin, which means a custom build (compiled on the Pi);
+        # lego comes from the binary cache.
+        age.secrets.cloudflare-dns.file = ../../secrets/cloudflare-dns.age;
+        security.acme = {
+          acceptTerms = true;
+          certs.${domain} = {
+            domain = "*.${domain}";
+            extraDomainNames = [ domain ];
+            dnsProvider = "cloudflare";
+            environmentFile = config.age.secrets.cloudflare-dns.path;
+            # Ask Cloudflare's resolver whether the challenge record is up:
+            # the Pi's own resolver is Pi-hole, which answers for the domain
+            # locally.
+            dnsResolver = "1.1.1.1:53";
+          };
+        };
 
         services.caddy = {
           enable = true;
@@ -92,7 +132,9 @@
           virtualHosts =
             lib.mapAttrs' (
               _name: svc:
-              lib.nameValuePair "http://${lib.concatStringsSep ", http://" ([ svc.host ] ++ svc.aliases)}" {
+              lib.nameValuePair svc.host {
+                serverAliases = svc.aliases;
+                useACMEHost = domain;
                 extraConfig = "reverse_proxy ${svc.upstream}";
               }
             ) cfg.services

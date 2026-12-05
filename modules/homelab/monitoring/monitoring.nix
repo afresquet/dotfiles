@@ -28,7 +28,7 @@ in
         example = "100.64.0.5";
         description = ''
           Tailnet host (IP or MagicDNS name) running Prometheus + Grafana + Loki.
-          Caddy proxies grafana.home-server and prometheus.home-server to it and
+          Caddy proxies grafana.<domain> and prometheus.<domain> to it and
           Alloy ships logs to its Loki.
         '';
       };
@@ -36,7 +36,7 @@ in
       config = {
         # ───────────────────────── Reverse proxy to Mac ─────────────────────────
         # When the Mac Mini is running Prometheus + Grafana, expose them under
-        # the same *.home-server scheme as everything else by proxying through
+        # the same <service>.<domain> scheme as everything else by proxying through
         # Caddy on the Pi.
         reverseProxy.services = {
           grafana = {
@@ -60,7 +60,7 @@ in
             widget = {
               type = "grafana";
               version = 2;
-              url = "http://grafana.home-server";
+              url = "https://${config.reverseProxy.services.grafana.host}";
               username = "admin";
               password = "{{HOMEPAGE_VAR_GRAFANA_PASSWORD}}";
             };
@@ -72,7 +72,7 @@ in
             description = "Metrics database";
             widget = {
               type = "prometheus";
-              url = "http://prometheus.home-server";
+              url = "https://${config.reverseProxy.services.prometheus.host}";
             };
           };
         };

@@ -44,6 +44,13 @@ in
     keys.homeServer
     keys.homeServerHost
   ];
+  # Cloudflare API token for the Pi's wildcard certificate (DNS challenge):
+  # CLOUDFLARE_DNS_API_TOKEN= line, Zone:DNS:Edit on afresquet.com.
+  "cloudflare-dns.age".publicKeys = [
+    keys.afresquet
+    keys.homeServer
+    keys.homeServerHost
+  ];
   # Desktop MAC address for wake-desktop: raw single-line file.
   "desktop-mac.age".publicKeys = [
     keys.afresquet

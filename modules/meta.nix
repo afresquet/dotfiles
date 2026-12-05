@@ -18,6 +18,16 @@ in
       '';
     };
 
+    domain = mkOption {
+      type = types.str;
+      default = "home.afresquet.com";
+      description = ''
+        Suffix of the Pi's services (`<service>.<domain>`), served over HTTPS
+        with a Let's Encrypt wildcard certificate. Only Pi-hole resolves it,
+        to the Pi's tailnet IP: there are no public records.
+      '';
+    };
+
     # The person the machines belong to.
     user = {
       name = mkOption {
