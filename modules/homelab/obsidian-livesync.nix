@@ -90,4 +90,42 @@
         metricsPath = "/_node/_local/_prometheus";
       };
     };
+
+  # A machine that keeps a live copy of the vault (for agents to work on)
+  # without anyone using Obsidian there. No headless LiveSync client follows
+  # the plugin's format, so the app itself runs, kept open by launchd in the
+  # login session. The plugin is set up once by hand (Setup URI and
+  # passphrase), since its settings hold the CouchDB credentials.
+  flake.modules.homeManager.obsidian-livesync =
+    {
+      lib,
+      config,
+      pkgs,
+      ...
+    }:
+    {
+      imports = [ self.modules.homeManager.obsidian ];
+
+      config = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
+        launchd.agents.obsidian = {
+          enable = true;
+          config = {
+            ProgramArguments = [
+              "${config.programs.obsidian.package}/Applications/Obsidian.app/Contents/MacOS/Obsidian"
+            ];
+            # Relaunched if it quits or crashes, so the copy never goes stale.
+            KeepAlive = true;
+            RunAtLoad = true;
+            ProcessType = "Interactive";
+            LimitLoadToSessionType = "Aqua";
+            StandardOutPath = "${config.home.homeDirectory}/Library/Logs/obsidian.log";
+            StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/obsidian.log";
+          };
+        };
+
+        # With no window in front, App Nap throttles the app's timers and
+        # LiveSync's replication falls behind.
+        targets.darwin.defaults."md.obsidian".NSAppSleepDisabled = true;
+      };
+    };
 }

@@ -122,6 +122,7 @@ in
             imports = with self.modules.homeManager; [
               desktop
               auto-upgrade-telegram
+              obsidian-livesync
             ];
 
             autoUpgrade.configuration = "afresquet@Alvaros-Mac-mini";
