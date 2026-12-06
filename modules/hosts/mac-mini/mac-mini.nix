@@ -17,6 +17,7 @@ in
         {
           imports = with self.modules.darwin; [
             base
+            altserver
             brave
             rpi-imager
             openssh
