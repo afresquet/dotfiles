@@ -34,6 +34,7 @@ in
             afresquet
             alvaroDesktop
             alvaroLaptop
+            homeServer
             alvaroPhone
             rexPhone
           ];
