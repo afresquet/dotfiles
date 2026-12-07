@@ -31,7 +31,8 @@ without breaking them.
   changes (pushing them to Cachix); on a PR it waits for approval of the
   `build` environment.
 - Formatting and lint are enforced. Run `nix fmt` after editing Nix files;
-  `nix flake check` must pass before you report done.
+  the checks must pass before you report done (locally through iets, see
+  below; CI runs them with `nix flake check`).
 
 ## Verifying a change
 
@@ -40,10 +41,19 @@ nothing needs the target hardware.
 
 ```sh
 nix fmt
-nix flake check
+nix run .#iets -- build .#checks
 ```
 
-`nix flake check` runs the formatters and linters (nixfmt, statix, deadnix,
+Locally, build the checks with [iets](https://github.com/numtide/iets), a
+Rust Nix evaluator: about 4 s against 80 s for `nix flake check`, and a
+fraction of a second when nothing they read changed (it caches by the files
+an evaluation reads). CI keeps `nix flake check` on real Nix, so iets is only
+the fast loop; if the two ever disagree, trust Nix. iets walks `.#checks` as
+`nix-build` does, skipping attribute names outside
+`[A-Za-z_][A-Za-z0-9-_+]*`, which is why check names carry no `@` or `.`;
+make sure it reports as many built as there are checks.
+
+The checks run the formatters and linters (nixfmt, statix, deadnix,
 shellcheck, shfmt, actionlint) and evaluates every configuration, NixOS,
 nix-darwin and home-manager alike, through one `eval-<kind>-<name>` check per
 configuration (`modules/flake/checks.nix`), so a change is checked against

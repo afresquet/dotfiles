@@ -69,6 +69,9 @@
       url = "github:hercules-ci/flake-parts";
       inputs.nixpkgs-lib.follows = "nixpkgs";
     };
+    # Deliberately not following nixpkgs: its Rust toolchain pin is the one
+    # its CI tests.
+    iets.url = "github:numtide/iets";
     # Imports every .nix file under modules/ as a flake-parts module.
     import-tree.url = "github:vic/import-tree";
   };
