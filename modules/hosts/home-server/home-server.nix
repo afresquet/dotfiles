@@ -64,7 +64,10 @@ in
           };
           # The Dune Weaver table's web UI, on the LAN (HA talks to it by IP).
           reverseProxy.services.dune-weaver.upstream = "192.168.0.37:80";
-          projector.address = "192.168.0.201";
+          projector = {
+            address = "192.168.0.201";
+            fireTvAddress = "192.168.0.135";
+          };
           zigbee.device = "/dev/serial/by-id/usb-ITead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_121080dc0ca1ef11824eaaa361ce3355-if00-port0";
           # `extraUpFlags` is only applied when an unauthenticated node runs
           # `tailscale up`. Reconcile routes on every activation for an already

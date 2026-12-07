@@ -1,9 +1,13 @@
-# Keeps the living-room projector's Fire TV remote watcher (autooff.sh: auto
-# focus on a short hold of the Fire TV power button, shutdown on a long one or
-# when the Fire TV sleeps) running. The projector starts it at boot from
-# Termux:Boot over its own ADB (termux-setup.sh, run once in Termux), but that
-# hook gives up after five minutes, so any ADB hiccup at boot leaves the remote
-# dead until the next reboot. This timer repairs it from the Pi over network ADB.
+# Keeps the living room's Fire TV remote watchers running, one script on each
+# device, started as its shell user over network ADB:
+# - on the projector, autooff.sh: auto focus on a short hold of the Fire TV
+#   power button, shutdown on a long one or when the Fire TV sleeps. Termux:Boot
+#   also starts it at boot (termux-setup.sh, run once in Termux), but that hook
+#   gives up after five minutes, so any ADB hiccup at boot left the remote dead
+#   until the next reboot;
+# - on the Fire TV, backkill.sh: holding Back force-stops the app on screen. It
+#   has no boot hook, so it's down after a Fire TV reboot until the next run.
+# A timer on the Pi checks both and repairs whatever is missing.
 { self, ... }:
 {
   flake.modules.nixos.projector =
@@ -14,9 +18,23 @@
       ...
     }:
     let
-      remote = "/data/local/tmp/autooff.sh";
+      devices = {
+        projector = {
+          inherit (config.projector) address;
+          script = ./autooff.sh;
+          description = "the Fire TV power button won't focus or turn off the projector";
+          # Their own adb servers, so runs never touch one started by hand or each other.
+          serverPort = 5038;
+        };
+        firetv = {
+          address = config.projector.fireTvAddress;
+          script = ./backkill.sh;
+          description = "holding Back on the Fire TV remote won't quit apps";
+          serverPort = 5039;
+        };
+      };
       watchdog = pkgs.writeShellApplication {
-        name = "projector-watchdog";
+        name = "adb-script-watchdog";
         runtimeInputs = [
           pkgs.android-tools
           # The reachability probe's `timeout … bash -c`: a unit's PATH has no bash.
@@ -24,14 +42,15 @@
           pkgs.coreutils
         ];
         text = ''
-          target=${config.projector.address}:5555
-          # Its own adb server, so a run never touches one started by hand.
-          export ANDROID_ADB_SERVER_PORT=5038
+          # Usage: adb-script-watchdog ADDRESS SCRIPT
+          target=$1:5555
+          script=$2
+          remote=/data/local/tmp/$(basename "$script" | cut -d- -f2-)
           trap 'adb kill-server >/dev/null 2>&1 || true' EXIT
 
-          # The projector powers fully off (autooff.sh), so an unreachable one is fine.
-          if ! timeout 5 bash -c "</dev/tcp/''${target%:*}/''${target#*:}" 2>/dev/null; then
-            echo "$target unreachable, projector off"
+          # Both power fully off or drop off the network asleep, so an unreachable one is fine.
+          if ! timeout 5 bash -c "</dev/tcp/$1/5555" 2>/dev/null; then
+            echo "$target unreachable, off"
             exit 0
           fi
 
@@ -43,12 +62,12 @@
               sleep 2
             done
             echo "ADB on $target: $(adb -s "$target" get-state 2>&1)" >&2
-            echo "If unauthorized: approve this machine's key on the projector (Always allow); revoking authorizations there also locks out its own Termux hook." >&2
+            echo "If unauthorized: approve this machine's key on the device (Always allow); on the projector, revoking authorizations also locks out its own Termux hook." >&2
             exit 1
           }
           on() { adb -s "$target" shell "$@" | tr -d '\r'; }
           # Exact match: `pgrep -f` also finds the `sh -c` adb runs it in.
-          running() { adb -s "$target" shell "ps -A -o ARGS | grep -qx 'sh ${remote}'"; }
+          running() { adb -s "$target" shell "ps -A -o ARGS | grep -qx 'sh $remote'"; }
           connect
 
           # The projector's "wifi ADB" switch turns on wireless debugging, which
@@ -77,19 +96,19 @@
           fi
 
           restart=
-          if [ "$(on sha256sum ${remote} 2>/dev/null | cut -d' ' -f1)" != "$(sha256sum < ${./autooff.sh} | cut -d' ' -f1)" ]; then
-            echo "installing autooff.sh"
-            adb -s "$target" push ${./autooff.sh} ${remote} >/dev/null
-            on chmod 666 ${remote}
+          if [ "$(on sha256sum "$remote" 2>/dev/null | cut -d' ' -f1)" != "$(sha256sum < "$script" | cut -d' ' -f1)" ]; then
+            echo "installing $remote"
+            adb -s "$target" push "$script" "$remote" >/dev/null
+            on chmod 666 "$remote"
             restart=1
           fi
           if [ -n "$restart" ] || ! running; then
-            echo "starting autooff.sh"
+            echo "starting $remote"
             # It kills the instance its pidfile names before taking over.
-            on "setsid nohup sh ${remote} </dev/null >/dev/null 2>&1 &"
+            on "setsid nohup sh $remote </dev/null >/dev/null 2>&1 &"
             sleep 3
             running || {
-              echo "autooff.sh did not stay up" >&2
+              echo "$remote did not stay up" >&2
               exit 1
             }
           fi
@@ -102,41 +121,58 @@
         self.modules.nixos.monitoring-options
       ];
 
-      options.projector.address = lib.mkOption {
-        type = lib.types.str;
-        example = "192.168.0.201";
-        description = "The projector's LAN address (reserve it in the router's DHCP).";
+      options.projector = {
+        address = lib.mkOption {
+          type = lib.types.str;
+          example = "192.168.0.201";
+          description = "The projector's LAN address (reserve it in the router's DHCP).";
+        };
+        fireTvAddress = lib.mkOption {
+          type = lib.types.str;
+          example = "192.168.0.135";
+          description = "The Fire TV's LAN address (reserve it in the router's DHCP).";
+        };
       };
 
       config = {
-        systemd.services.projector-watchdog = {
-          description = "Keep the projector's Fire TV remote watcher running";
-          after = [ "network-online.target" ];
-          wants = [ "network-online.target" ];
-          serviceConfig = {
-            Type = "oneshot";
-            ExecStart = lib.getExe watchdog;
-            # The primary user's ADB key (~/.android/adbkey) is the one the
-            # projector trusts.
-            User = config.system.primaryUser;
-          };
-        };
-        systemd.timers.projector-watchdog = {
-          wantedBy = [ "timers.target" ];
-          timerConfig = {
-            OnBootSec = "2min";
-            OnUnitActiveSec = "5min";
-          };
-        };
+        systemd.services = lib.mapAttrs' (
+          name: d:
+          lib.nameValuePair "${name}-watchdog" {
+            description = "Keep the ${name}'s Fire TV remote watcher running";
+            after = [ "network-online.target" ];
+            wants = [ "network-online.target" ];
+            environment.ANDROID_ADB_SERVER_PORT = toString d.serverPort;
+            serviceConfig = {
+              Type = "oneshot";
+              ExecStart = "${lib.getExe watchdog} ${d.address} ${d.script}";
+              # The primary user's ADB key (~/.android/adbkey) is the one both
+              # devices trust.
+              User = config.system.primaryUser;
+            };
+          }
+        ) devices;
+        systemd.timers = lib.mapAttrs' (
+          name: _:
+          lib.nameValuePair "${name}-watchdog" {
+            wantedBy = [ "timers.target" ];
+            timerConfig = {
+              OnBootSec = "2min";
+              OnUnitActiveSec = "5min";
+            };
+          }
+        ) devices;
 
         # A run that can't reach adbd (key revoked) or start the watcher leaves
         # the unit failed until the next one succeeds.
-        monitoring.alerts.projector-watchdog = {
-          title = "Projector remote watcher broken";
-          expr = ''systemd_unit_state{name="projector-watchdog.service",state="failed"} == 1'';
-          for = "15m";
-          description = "The Pi can't keep autooff.sh running on the projector, so the Fire TV power button won't focus or turn it off. Check `journalctl -u projector-watchdog` on the Pi.";
-        };
+        monitoring.alerts = lib.mapAttrs' (
+          name: d:
+          lib.nameValuePair "${name}-watchdog" {
+            title = "${name} remote watcher broken";
+            expr = ''systemd_unit_state{name="${name}-watchdog.service",state="failed"} == 1'';
+            for = "15m";
+            description = "The Pi can't keep its script running on the ${name}, so ${d.description}. Check `journalctl -u ${name}-watchdog` on the Pi.";
+          }
+        ) devices;
       };
     };
 }
