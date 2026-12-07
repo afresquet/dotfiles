@@ -54,27 +54,30 @@ the fast loop; if the two ever disagree, trust Nix. iets walks `.#checks` as
 make sure it reports as many built as there are checks.
 
 The checks run the formatters and linters (nixfmt, statix, deadnix,
-shellcheck, shfmt, actionlint) and evaluates every configuration, NixOS,
+shellcheck, shfmt, actionlint) and evaluate every configuration, NixOS,
 nix-darwin and home-manager alike, through one `eval-<kind>-<name>` check per
 configuration (`modules/flake/checks.nix`), so a change is checked against
 every machine it can reach: `homeManager.base` is shared by all five home
 configs including the headless Pi, and the Mac mini's system config evaluates
-the Pi's whole NixOS config through `piConfig`. It doesn't build them. Shell
+the Pi's whole NixOS config through `piConfig`. They don't build them. Shell
 scripts written in Nix use `writeShellApplication`, whose build runs
 shellcheck; build one that you change
-(`nix build --no-link <its drvPath>^out`). To inspect a single option, use
-`nix eval --json .#<config>.config.<option.path>`, and a configuration's
-derivation with:
+(`nix build --no-link <its drvPath>^out`). Inspect a single option or a
+configuration's derivation with `iets eval`, which takes the same
+installables as `nix eval` (fall back to `nix eval` if its answer looks off):
 
 ```sh
-nix eval --raw .#nixosConfigurations.Home-Server.config.system.build.toplevel.drvPath
-nix eval --raw '.#homeConfigurations."pi@Home-Server".activationPackage.drvPath'
+nix run .#iets -- eval --json .#nixosConfigurations.Home-Server.config.networking.hostName
+nix run .#iets -- eval --raw .#nixosConfigurations.Home-Server.config.system.build.toplevel.drvPath
+nix run .#iets -- eval --raw '.#homeConfigurations."pi@Home-Server".activationPackage.drvPath'
 ```
 
 A change that shouldn't alter what a machine runs (moving files, splitting an
 aspect, changing who imports what) should leave its derivation paths
 unchanged: record them before, compare after. When they differ, compare with
-`nix run nixpkgs#nix-diff -- <old>.drv <new>.drv`. The module system merges
+`nix run nixpkgs#nix-diff -- <old>.drv <new>.drv` (iets can't evaluate an
+older revision, so record the old paths, with `iets eval`, before editing).
+The module system merges
 list options in import order, so moving an import can reorder
 `environment.systemPackages` or `home.packages` (harmless unless two packages
 ship the same file) or the lines of a generated shell config (where order can
