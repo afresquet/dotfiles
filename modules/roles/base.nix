@@ -54,6 +54,7 @@ in
         grex
         helix
         hunk
+        iets
         jq
         lazygit
         nh
