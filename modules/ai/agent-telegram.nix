@@ -75,8 +75,10 @@ in
 
       # Where the Telegram-connected session runs. Its own directory gives it
       # its own instructions and its own memory, separate from sessions in
-      # other projects.
-      workingDirectory = "${config.home.homeDirectory}/.local/share/${cfg.agent}-telegram";
+      # other projects. Every agent shares it, so notes kept here outlive a
+      # switch of agent (Claude's auto memory lives in ~/.claude/projects,
+      # keyed by this path).
+      workingDirectory = "${config.home.homeDirectory}/.local/share/telegram";
 
       session = "telegram";
 

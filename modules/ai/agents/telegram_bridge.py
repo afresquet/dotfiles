@@ -18,8 +18,9 @@ from pathlib import Path
 AGENT, EXE = sys.argv[1:3]
 TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 CHAT = os.environ["TELEGRAM_CHAT_ID"]
-# The conversation every message continues.
-CONVERSATION = Path("conversation")
+# The conversation every message continues. One per agent: the directory is
+# shared, and one agent's ID means nothing to another.
+CONVERSATION = Path(f"conversation-{AGENT}")
 
 
 def telegram(method, patience=30, **params):
