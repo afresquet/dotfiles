@@ -25,7 +25,8 @@ in
             tailscale
             monitoring
             monitoring-telegram
-            auto-upgrade-telegram
+            auto-upgrade
+            agent-telegram
             github-agent
             fhs-cache
           ];
@@ -123,7 +124,8 @@ in
           {
             imports = with self.modules.homeManager; [
               desktop
-              auto-upgrade-telegram
+              auto-upgrade
+              agent-telegram
               obsidian-livesync
             ];
 

@@ -38,7 +38,8 @@ in
             attic
             obsidian-livesync
             projector
-            auto-upgrade-telegram
+            auto-upgrade
+            agent-telegram
           ];
 
           networking.hostName = "Home-Server";
@@ -286,7 +287,8 @@ in
         imports = with self.modules.homeManager; [
           base
           wl-clipboard
-          auto-upgrade-telegram
+          auto-upgrade
+          agent-telegram
         ];
 
         home.username = self.nixosConfigurations.Home-Server.config.system.primaryUser;

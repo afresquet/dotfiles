@@ -1,6 +1,7 @@
 # The Telegram bot every agent on a machine reports through: the system side
-# decrypts its secret (nixos, darwin), the home side runs the alerts hook and
-# the Telegram-connected Claude session.
+# decrypts its secret (nixos, darwin), the home side runs the Telegram-connected
+# Claude session. Other sessions never message Telegram themselves; one that
+# needs the user there sends it to this session (SendMessage) to pass on.
 { inputs, self, ... }:
 let
   # What the nixos and darwin modules share: the option and the secret it
@@ -56,15 +57,13 @@ in
     let
       cfg = config.agentTelegram;
 
-      # Seconds an alert waits before sending.
-      delay = 60;
       # Where the Telegram-connected session runs. Its own directory gives it
       # its own CLAUDE.md and its own auto memory, separate from sessions in
       # other projects.
       workingDirectory = "${config.home.homeDirectory}/.local/share/claude-telegram";
 
       plugin = "telegram@claude-plugins-official";
-      session = "claude-telegram";
+      session = "telegram";
       claude = lib.getExe config.programs.claude-code.finalPackage;
 
       # Loads the bot token and chat ID (KEY=VALUE lines) from the agenix secret.
@@ -74,68 +73,6 @@ in
         . ${lib.escapeShellArg cfg.envFile}
         set +a
       '';
-
-      # One-way alerts from every Claude and Codex session on this machine.
-      # Claude passes the hook payload on stdin, Codex passes it as argv[1].
-      #
-      # An alert waits `delay` seconds and is dropped if the conversation moved
-      # on meanwhile (you answered, approved, or typed), so the session you're
-      # working in stays quiet and only unattended ones ping.
-      notifyScript = pkgs.writeShellApplication {
-        name = "agent-telegram-notify";
-        runtimeInputs = with pkgs; [
-          coreutils
-          curl
-          findutils
-          jq
-        ];
-        text = ''
-          send() {
-            ${loadEnv}
-            host=$(uname -n)
-            text=$(jq -r --arg host "''${host%%.*}" '
-              (.cwd // "" | split("/") | last) as $project
-              | if .type == "agent-turn-complete" then
-                  "✅ Codex · \($host) · \($project)\n\(.["last-assistant-message"] // "" | .[0:800])"
-                else
-                  ({permission_prompt: "🔐"}[.notification_type] // "❓") as $icon
-                  | "\($icon) Claude · \($host) · \($project)\n\(.message // "")"
-                end
-            ' <<<"$1")
-
-            # The URL holds the bot token, so it goes in on stdin: argv is
-            # readable by every user on the machine.
-            curl -s -m 10 -o /dev/null \
-              -K - <<<"url = \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\"" \
-              --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
-              --data-urlencode "text=$text"
-          }
-
-          if [ $# -gt 0 ]; then input=$1; else input=$(cat); fi
-          # The channel session relays its own prompts, with buttons.
-          if [ -n "''${AGENT_TELEGRAM_CHANNEL:-}" ] || [ ! -r ${lib.escapeShellArg cfg.envFile} ]; then
-            exit 0
-          fi
-
-          # What changes when you engage: Claude's transcript, or Codex's session
-          # logs (Codex doesn't say which file is its own).
-          watch=$(jq -r '.transcript_path // empty' <<<"$input")
-          if [ -z "$watch" ]; then watch="$HOME/.codex/sessions"; fi
-
-          # Return to the agent right away; the wait happens in the background.
-          (
-            # A couple of seconds of slack for the agent's own trailing writes.
-            marker=$(mktemp)
-            trap 'rm -f "$marker"' EXIT
-            touch -d "@$(( $(date +%s) + 3 ))" "$marker"
-            sleep ${toString delay}
-            if [ -e "$watch" ] && [ -n "$(find "$watch" -newer "$marker" -print -quit)" ]; then
-              exit 0
-            fi
-            send "$input"
-          ) </dev/null >/dev/null 2>&1 &
-        '';
-      };
 
       # The one session you can talk to from Telegram. The plugin takes over the
       # bot from whichever process polled it last, so it is off everywhere else
@@ -149,7 +86,6 @@ in
         ];
         text = ''
           ${loadEnv}
-          export AGENT_TELEGRAM_CHANNEL=1
           # The session runs on Sonnet; subagents fall back to Opus unless the
           # call or the agent definition names a model.
           export CLAUDE_CODE_SUBAGENT_MODEL=opus
@@ -189,24 +125,30 @@ in
         '';
       };
 
-      # Keeps the tmux session alive. `tmux new-session -d` daemonizes, so a
-      # service that only starts it exits at once and the service manager never
-      # notices when the tmux server dies (the inner loop only restarts claude).
-      # This stays in the foreground, recreates the session whenever it is
-      # missing, and is itself restarted by launchd/systemd if it dies.
-      # A login shell gives the session the same PATH and env as an interactive one.
+      # Keeps the session alive as a Rex session, which the Rex apps can open
+      # like any other. The session lives in the Rex server, not under this
+      # script, so this stays in the foreground for the service manager:
+      # it creates the session whenever it is missing and waits for it to end
+      # (the inner loop only restarts claude), and is itself restarted by
+      # launchd/systemd if it dies. A login shell gives the session the same
+      # PATH and env as an interactive one.
+      rex = lib.getExe config.programs.rex.package;
+      # On Linux the rex user service owns the server: one this script started
+      # would live in its cgroup, die whenever the service restarts and take
+      # every other session with it. On the Macs the app runs the server, and a
+      # headless Mac mini may not have it open, so start one if needed.
+      autostart = lib.boolToString pkgs.stdenv.hostPlatform.isDarwin;
       superviseScript = pkgs.writeShellApplication {
         name = "claude-telegram-supervise";
-        runtimeInputs = [
-          pkgs.tmux
-          pkgs.coreutils
-        ];
+        runtimeInputs = [ pkgs.coreutils ];
         text = ''
           while true; do
-            if ! tmux has-session -t ${lib.escapeShellArg "=${session}"} 2>/dev/null; then
-              tmux new-session -d -s ${session} \
-                ${lib.escapeShellArg "${pkgs.bashInteractive}/bin/bash -lc ${lib.getExe channelScript}"}
+            if ! ${rex} session inspect ${session} --autostart=${autostart} >/dev/null 2>&1; then
+              ${rex} new ${session} --autostart=${autostart} --cwd ${lib.escapeShellArg workingDirectory} --shell none -- \
+                ${pkgs.bashInteractive}/bin/bash -lc ${lib.getExe channelScript} >/dev/null || true
             fi
+            # Returns when the session ends, or at once while no server is up.
+            ${rex} wait ${session} --autostart=${autostart} >/dev/null 2>&1 || true
             sleep 30
           done
         '';
@@ -215,7 +157,7 @@ in
     {
       imports = [
         self.modules.homeManager.claude
-        self.modules.homeManager.codex
+        self.modules.homeManager.rex
       ];
 
       options.agentTelegram = {
@@ -239,8 +181,6 @@ in
 
       config = lib.mkMerge [
         {
-          home.packages = [ pkgs.tmux ];
-
           # Its own instructions. Its auto memory lives next to it under
           # ~/.claude/projects/, keyed by this directory, and stays mutable.
           home.file."${lib.removePrefix "${config.home.homeDirectory}/" workingDirectory}/CLAUDE.md".text = ''
@@ -273,34 +213,24 @@ in
             - Never commit or push unless asked.
             - Commands for the user to paste are for nushell: use `out+err>`, not `2>&1`.
             - Debug with commands on the live system before guessing at causes.
+
+            Other agent sessions on this machine may message you. Pass on to
+            Telegram what they need from the user, and the answer back to them.
           '';
 
-          programs.claude-code.settings = {
-            enabledPlugins.${plugin} = false;
-            hooks.Notification = [
-              {
-                # Only when an agent is blocked on you; "done, waiting" (idle_prompt)
-                # fires after every turn and says nothing.
-                matcher = "permission_prompt|elicitation_dialog|agent_needs_input";
-                hooks = [
-                  {
-                    type = "command";
-                    command = lib.getExe notifyScript;
-                  }
-                ];
-              }
-            ];
-          };
-
-          programs.codex.settings.notify = [ (lib.getExe notifyScript) ];
+          programs.claude-code.settings.enabledPlugins.${plugin} = false;
         }
 
         (lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
           systemd.user.services.${session} = {
-            Unit.Description = "Claude Code session connected to Telegram";
+            Unit = {
+              Description = "Claude Code session connected to Telegram";
+              After = [ "rex.service" ];
+              Wants = [ "rex.service" ];
+            };
             Service = {
               ExecStart = lib.getExe superviseScript;
-              ExecStop = "${lib.getExe pkgs.tmux} kill-session -t ${session}";
+              ExecStop = "${rex} kill ${session} --autostart=false";
               Restart = "always";
               RestartSec = 30;
             };
@@ -316,8 +246,8 @@ in
               RunAtLoad = true;
               KeepAlive = true;
               ThrottleInterval = 30;
-              # Leave the tmux server running when launchd stops or reloads the
-              # supervisor (e.g. on a home-manager switch).
+              # Leave a Rex server this started running when launchd stops or
+              # reloads the supervisor (e.g. on a home-manager switch).
               AbandonProcessGroup = true;
             };
           };
