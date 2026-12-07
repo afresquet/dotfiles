@@ -8,6 +8,8 @@
       ...
     }:
     let
+      claudeExe = lib.getExe config.programs.claude-code.finalPackage;
+      telegramPlugin = "telegram@claude-plugins-official";
 
       # Usage and OAuth token caches live in a per-user directory rather than the
       # shared /tmp: $XDG_RUNTIME_DIR on Linux, the per-user $TMPDIR on macOS.
@@ -235,7 +237,10 @@
       };
     in
     {
-      imports = [ self.modules.homeManager.allowed-unfree ];
+      imports = [
+        self.modules.homeManager.agents
+        self.modules.homeManager.allowed-unfree
+      ];
 
       programs.claude-code = {
         enable = true;
@@ -263,9 +268,189 @@
             SessionStart = [ direnvExportHook ];
             CwdChanged = [ direnvExportHook ];
           };
+          # The Telegram plugin takes over the bot from whichever process
+          # polled it last, so it is off everywhere and only the Telegram
+          # session (below) turns it on, through --settings.
+          enabledPlugins.${telegramPlugin} = false;
         };
       };
 
       allowedUnfree = [ "claude-code" ];
+
+      agents.claude = {
+        name = "Claude Code";
+        package = config.programs.claude-code.finalPackage;
+        instructions = "CLAUDE.md";
+        # Under ~/.claude/projects/, keyed by the directory, and mutable.
+        memory = "your auto memory";
+        telegram = {
+          channel = true;
+          session =
+            { loadEnv, workingDirectory }:
+            pkgs.writeShellApplication {
+              name = "claude-telegram-channel";
+              runtimeInputs = with pkgs; [
+                bun
+                coreutils
+                jq
+              ];
+              text = ''
+                ${loadEnv}
+                # The session runs on Sonnet; subagents fall back to Opus unless the
+                # call or the agent definition names a model.
+                export CLAUDE_CODE_SUBAGENT_MODEL=opus
+                # Access is pinned to the file written below; no pairing codes.
+                export TELEGRAM_ACCESS_MODE=static
+
+                state="$HOME/.claude/channels/telegram"
+                mkdir -p "$state"
+                chmod 700 "$state"
+                jq -n --arg id "$TELEGRAM_CHAT_ID" \
+                  '{dmPolicy: "allowlist", allowFrom: [$id], groups: {}, pending: {}}' \
+                  > "$state/access.json"
+
+                if ! ${claudeExe} plugin list --json | jq -e --arg p ${telegramPlugin} 'any(.[]; .id == $p)' >/dev/null; then
+                  ${claudeExe} plugin install ${telegramPlugin} --scope user
+                fi
+
+                dir=${lib.escapeShellArg workingDirectory}
+                mkdir -p "$dir"
+                # Trust the directory once, since the trust prompt only shows in the
+                # terminal. Written atomically, and only when the entry is missing.
+                if [ ! -f "$HOME/.claude.json" ]; then echo '{}' > "$HOME/.claude.json"; fi
+                if ! jq -e --arg d "$dir" '.projects[$d].hasTrustDialogAccepted == true' "$HOME/.claude.json" >/dev/null 2>&1; then
+                  tmp=$(mktemp "$HOME/.claude.json.XXXXXX")
+                  jq --arg d "$dir" '.projects[$d].hasTrustDialogAccepted = true' "$HOME/.claude.json" > "$tmp"
+                  mv "$tmp" "$HOME/.claude.json"
+                fi
+                cd "$dir"
+                while true; do
+                  ${claudeExe} \
+                    --model sonnet \
+                    --permission-mode auto \
+                    --settings '{"enabledPlugins":{"${telegramPlugin}":true}}' \
+                    --channels plugin:${telegramPlugin} || true
+                  sleep 5
+                done
+              '';
+            };
+        };
+      };
+    };
+
+  # Unattended sessions (the agents module).
+  flake.modules.darwin.claude =
+    { lib, pkgs, ... }:
+    {
+      imports = [ self.modules.darwin.agents ];
+
+      agents.claude = {
+        package = pkgs.claude-code;
+        unfree = [ "claude-code" ];
+        # A Claude Code OAuth token, from `claude setup-token`.
+        secret = "claude-agent-token";
+        model = "opus";
+        session =
+          {
+            name,
+            denied,
+            writable,
+            unixSockets,
+            allowedDomains,
+            ...
+          }:
+          let
+            settings =
+              phase: autoAllowBash:
+              pkgs.writeText "${name}-${phase}.json" (
+                builtins.toJSON {
+                  sandbox = {
+                    enabled = true;
+                    failIfUnavailable = true;
+                    autoAllowBashIfSandboxed = autoAllowBash;
+                    allowUnsandboxedCommands = false;
+                    network = {
+                      inherit allowedDomains;
+                      allowUnixSockets = unixSockets;
+                    };
+                    filesystem = {
+                      allowWrite = writable;
+                      denyRead = denied;
+                    };
+                    credentials.envVars = [
+                      {
+                        name = "CLAUDE_CODE_OAUTH_TOKEN";
+                        mode = "deny";
+                      }
+                    ];
+                  };
+                  # No "Generated with Claude Code" footer or Co-Authored-By trailer.
+                  attribution = {
+                    commit = "";
+                    pr = "";
+                  };
+                  # The Read and Edit tools aren't sandboxed; these keep them out too.
+                  permissions.deny = lib.concatMap (p: [
+                    "Read(/${p}/**)"
+                    "Edit(/${p}/**)"
+                  ]) denied;
+                }
+              );
+          in
+          {
+            phases = {
+              # In print mode anything not allowed is denied rather than asked.
+              read = [
+                "--settings"
+                "${settings "coordinator" false}"
+                "--allowedTools"
+                "Read"
+                "Glob"
+                "Grep"
+                "WebFetch"
+                "WebSearch"
+                "Bash(git log*)"
+                "Bash(git show*)"
+                "Bash(git diff*)"
+                "Bash(git status*)"
+                "Bash(git blame*)"
+                "Bash(git grep*)"
+                "Bash(ls *)"
+                "Bash(rg *)"
+              ];
+              # Anything the sandbox allows.
+              write = [
+                "--settings"
+                "${settings "implementer" true}"
+                "--permission-mode"
+                "acceptEdits"
+                "--allowedTools"
+                "Read"
+                "Edit"
+                "Write"
+                "Glob"
+                "Grep"
+                "WebFetch"
+                "WebSearch"
+                "TodoWrite"
+                "Bash"
+              ];
+            };
+          };
+        transcript = ''
+          if .type == "assistant" then
+            .message.content[] |
+            if .type == "text" then "💬 \(.text)"
+            elif .type == "thinking" then "💭 \(.thinking)"
+            elif .type == "tool_use" then
+              "🔧 \(.name) \(.input | .command // .file_path // .pattern // .url // . | short)"
+            else empty end
+          elif .type == "user" then
+            .message.content[]? | select(.type? == "tool_result") |
+            "   ↳ \(.content | if type == "array" then map(.text? // "") | join(" ") else . end | short)"
+          elif .type == "result" then
+            "✅ \(.subtype) after \((.duration_ms // 0) / 60000 | floor) min, \(.num_turns // "?") turns"
+          else empty end'';
+      };
     };
 }

@@ -17,7 +17,7 @@ it.
    access and from `trustedBots`, and writes it to a context file. For an
    issue, it adds the issue's labels, milestone, parent, sub-issues and
    blockers, and numbers its checklist. While a blocker is open, it waits.
-3. The **coordinator**, a read-only Claude Code session (`coordinator.md`),
+3. The **coordinator**, a read-only session of the coding agent (`coordinator.md`),
    decides whether to `ask`, `implement` or `skip`.
 4. For an issue, the plan is posted, and the agent waits until you add
    `agent:plan-approved`. Follow-ups on its PR, and PRs you label yourself,
@@ -105,8 +105,48 @@ All three are agenix secrets owned by `agent`, mode 0400:
 
 - `github-agent.age`: the App's private key (`.pem`).
 - `github-webhook.age`: the webhook secret.
-- `claude-agent-token.age`: a Claude Code OAuth token, from
-  `claude setup-token`.
+- The coding agent's credentials, by `githubAgent.agent` (default
+  `meta.agent`):
+  - `claude`: `claude-agent-token.age`, a Claude Code OAuth token from
+    `claude setup-token`.
+  - `codex`: `codex-agent-auth.age`, the `~/.codex/auth.json` that
+    `codex login` writes. It only seeds `/Users/agent/.codex/auth.json`,
+    which Codex rewrites as it refreshes the login; delete that file to seed
+    it again.
+  - `antigravity`: no secret. Sign in once as the `agent` user, with your
+    Google account, so its sessions run on the subscription:
+    `sudo -u agent -H env AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true agy`
+    (paste the authorization code it asks for, then quit). The variable
+    keeps the sign-in in a file under `/Users/agent/.gemini` instead of a
+    keychain, which a daemon user doesn't have.
+
+### Which coding agent
+
+`githubAgent.agent` picks the agent both sessions run; it defaults to
+`meta.agent`, which the Telegram session defaults to as well. The agents are
+defined by their own aspects (`modules/ai/claude.nix`, `codex.nix`,
+`antigravity-cli.nix`), whose `agents.<name>` entry holds its package,
+credentials and confinement; `modules/ai/agents/sessions.py` builds the
+command for a session. Nothing in this module depends on which one runs.
+Claude Code is the one this has run on. Codex's sandbox was checked on Linux
+and under Seatbelt on the Mac mini (codex 0.172) with the same rules: hidden
+paths (a missing one is fine), read-only clone config and hooks, domain
+allowlist, the Nix daemon socket, commits from a worktree. Its implementer can
+also write the system temp directory, as Claude's can.
+
+Antigravity (agy 1.5.21) doesn't run in its own sandbox, which leaves nix
+with no way to its daemon on macOS and never started on Linux. It runs
+unconfined inside Anthropic's sandbox-runtime (`srt`), the runtime behind
+Claude Code's sandbox, with the same rules. Checked on the Mac mini through
+the dispatcher's own session code, as the login user rather than `agent`:
+both phases return their structured result, the secrets and your home are
+hidden, the clone's config and hooks are read-only, only the allowed domains
+answer, nix builds and runs through the daemon, and the coordinator can write
+nothing but its temp directory and reaches only agy's own domains. What it
+gives up against the other two is in the note on its entry in
+`antigravity-cli.nix`: its commands can read agy's sign-in and reach every
+localhost port. Still untested: a run as the `agent` user with its
+file-stored sign-in.
 
 ### Tailscale Funnel
 
@@ -127,7 +167,7 @@ written for an assistant next to the owner are read for unattended use: the
 issue counts as the request to commit, and commands it would hand over
 (sudo, deploys, rebuilds) are listed in the PR body instead of run.
 
-Both agents' shell commands run in Claude Code's sandbox (Seatbelt):
+Both agents' shell commands run in the coding agent's sandbox (Seatbelt):
 
 - **Writes:** only under the repos and `~/.cache`. These variables point
   there: `XDG_CACHE_HOME`, `CARGO_HOME`, `GOPATH`, `GOCACHE`,
@@ -142,11 +182,12 @@ Both agents' shell commands run in Claude Code's sandbox (Seatbelt):
   hosts there.
 - **Unix sockets:** the Nix daemon (so `nix build` and `nix develop` work;
   builds run outside the sandbox) and `~/.cache/sccache/server.sock`.
-- **Hidden:** the secrets, your home directory and the Claude token.
+- **Hidden:** the secrets, your home directory and the coding agent's
+  credentials.
 - **Tools:** `PATH` has git, coreutils, ripgrep, jq, curl and Nix. Anything
   else comes from the repo's dev shell, or from `githubAgent.packages`.
 
-Each Claude session has `timeoutMinutes` (60) to finish. A cold first build
+Each session has `timeoutMinutes` (60) to finish. A cold first build
 of a large Rust repo has to fit in that.
 
 ## Running it
@@ -170,7 +211,7 @@ of a large Rust repo has to fit in that.
   uninstalled), it deletes their clone and logs once untouched for 24 hours.
 - **Concurrency:** `githubAgent.concurrency` items at once (4 on the Mac
   mini). Each item runs its own coordinator and implementer, so that many
-  Claude sessions can run in parallel. They all draw on the same Claude
+  agent sessions can run in parallel. They all draw on the same
   account's limits.
 - **Memory:** on the Mac mini (16 GiB), the agents share memory with
   Determinate's Linux builder VM. The VM runs only during a Linux build and

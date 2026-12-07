@@ -1,9 +1,19 @@
 # The Telegram bot every agent on a machine reports through: the system side
 # decrypts its secret (nixos, darwin), the home side runs the Telegram-connected
-# Claude session. Other sessions never message Telegram themselves; one that
-# needs the user there sends it to this session (SendMessage) to pass on.
-{ inputs, self, ... }:
+# session of a coding agent from the agents module. An agent with a channel
+# of its own (Claude Code's plugin) answers there itself, and other sessions
+# never message Telegram: one that needs the user there sends it to this
+# session (SendMessage) to pass on. For the others a bridge runs each message
+# as a turn of theirs.
+{
+  inputs,
+  self,
+  config,
+  ...
+}:
 let
+  inherit (config) meta;
+
   # What the nixos and darwin modules share: the option and the secret it
   # decrypts.
   shared =
@@ -57,14 +67,18 @@ in
     let
       cfg = config.agentTelegram;
 
-      # Where the Telegram-connected session runs. Its own directory gives it
-      # its own CLAUDE.md and its own auto memory, separate from sessions in
-      # other projects.
-      workingDirectory = "${config.home.homeDirectory}/.local/share/claude-telegram";
+      # The coding agent the session runs, from the agents module, which
+      # knows how each one reaches Telegram; nothing here depends on which
+      # it is.
+      agent = config.agents.${cfg.agent};
+      inherit (agent.telegram) channel;
 
-      plugin = "telegram@claude-plugins-official";
+      # Where the Telegram-connected session runs. Its own directory gives it
+      # its own instructions and its own memory, separate from sessions in
+      # other projects.
+      workingDirectory = "${config.home.homeDirectory}/.local/share/${cfg.agent}-telegram";
+
       session = "telegram";
-      claude = lib.getExe config.programs.claude-code.finalPackage;
 
       # Loads the bot token and chat ID (KEY=VALUE lines) from the agenix secret.
       loadEnv = ''
@@ -74,62 +88,13 @@ in
         set +a
       '';
 
-      # The one session you can talk to from Telegram. The plugin takes over the
-      # bot from whichever process polled it last, so it is off everywhere else
-      # and only this session turns it on (via --settings).
-      channelScript = pkgs.writeShellApplication {
-        name = "claude-telegram-channel";
-        runtimeInputs = with pkgs; [
-          bun
-          coreutils
-          jq
-        ];
-        text = ''
-          ${loadEnv}
-          # The session runs on Sonnet; subagents fall back to Opus unless the
-          # call or the agent definition names a model.
-          export CLAUDE_CODE_SUBAGENT_MODEL=opus
-          # Access is pinned to the file written below; no pairing codes.
-          export TELEGRAM_ACCESS_MODE=static
-
-          state="$HOME/.claude/channels/telegram"
-          mkdir -p "$state"
-          chmod 700 "$state"
-          jq -n --arg id "$TELEGRAM_CHAT_ID" \
-            '{dmPolicy: "allowlist", allowFrom: [$id], groups: {}, pending: {}}' \
-            > "$state/access.json"
-
-          if ! ${claude} plugin list --json | jq -e --arg p ${plugin} 'any(.[]; .id == $p)' >/dev/null; then
-            ${claude} plugin install ${plugin} --scope user
-          fi
-
-          dir=${lib.escapeShellArg workingDirectory}
-          mkdir -p "$dir"
-          # Trust the directory once, since the trust prompt only shows in the
-          # terminal. Written atomically, and only when the entry is missing.
-          if [ ! -f "$HOME/.claude.json" ]; then echo '{}' > "$HOME/.claude.json"; fi
-          if ! jq -e --arg d "$dir" '.projects[$d].hasTrustDialogAccepted == true' "$HOME/.claude.json" >/dev/null 2>&1; then
-            tmp=$(mktemp "$HOME/.claude.json.XXXXXX")
-            jq --arg d "$dir" '.projects[$d].hasTrustDialogAccepted = true' "$HOME/.claude.json" > "$tmp"
-            mv "$tmp" "$HOME/.claude.json"
-          fi
-          cd "$dir"
-          while true; do
-            ${claude} \
-              --model sonnet \
-              --permission-mode auto \
-              --settings '{"enabledPlugins":{"${plugin}":true}}' \
-              --channels plugin:${plugin} || true
-            sleep 5
-          done
-        '';
-      };
+      sessionScript = agent.telegram.session { inherit loadEnv workingDirectory; };
 
       # Keeps the session alive as a Rex session, which the Rex apps can open
       # like any other. The session lives in the Rex server, not under this
       # script, so this stays in the foreground for the service manager:
       # it creates the session whenever it is missing and waits for it to end
-      # (the inner loop only restarts claude), and is itself restarted by
+      # (the inner loop only restarts the agent), and is itself restarted by
       # launchd/systemd if it dies. A login shell gives the session the same
       # PATH and env as an interactive one.
       rex = lib.getExe config.programs.rex.package;
@@ -139,13 +104,13 @@ in
       # headless Mac mini may not have it open, so start one if needed.
       autostart = lib.boolToString pkgs.stdenv.hostPlatform.isDarwin;
       superviseScript = pkgs.writeShellApplication {
-        name = "claude-telegram-supervise";
+        name = "${cfg.agent}-telegram-supervise";
         runtimeInputs = [ pkgs.coreutils ];
         text = ''
           while true; do
             if ! ${rex} session inspect ${session} --autostart=${autostart} >/dev/null 2>&1; then
               ${rex} new ${session} --autostart=${autostart} --cwd ${lib.escapeShellArg workingDirectory} --shell none -- \
-                ${pkgs.bashInteractive}/bin/bash -lc ${lib.getExe channelScript} >/dev/null || true
+                ${pkgs.bashInteractive}/bin/bash -lc ${lib.getExe sessionScript} >/dev/null || true
             fi
             # Returns when the session ends, or at once while no server is up.
             ${rex} wait ${session} --autostart=${autostart} >/dev/null 2>&1 || true
@@ -156,11 +121,20 @@ in
     in
     {
       imports = [
+        # Every agent `agentTelegram.agent` can name.
         self.modules.homeManager.claude
+        self.modules.homeManager.codex
+        self.modules.homeManager.antigravity-cli
         self.modules.homeManager.rex
       ];
 
       options.agentTelegram = {
+        agent = lib.mkOption {
+          type = lib.types.enum (lib.attrNames config.agents);
+          default = meta.agent;
+          description = "Coding agent the session runs (the agents module defines them).";
+        };
+
         hostName = lib.mkOption {
           type = lib.types.str;
           example = "Home-Server";
@@ -181,50 +155,53 @@ in
 
       config = lib.mkMerge [
         {
-          # Its own instructions. Its auto memory lives next to it under
-          # ~/.claude/projects/, keyed by this directory, and stays mutable.
-          home.file."${lib.removePrefix "${config.home.homeDirectory}/" workingDirectory}/CLAUDE.md".text = ''
-            # ${cfg.hostName} assistant
+          # Its own instructions.
+          home.file."${lib.removePrefix "${config.home.homeDirectory}/" workingDirectory}/${agent.instructions}".text =
+            ''
+              # ${cfg.hostName} assistant
 
-            You are a long-running Claude Code session that runs ${cfg.hostName}
-            for the user. They reach you through Telegram: answer Telegram
-            messages with the reply tool, keep replies short and readable on a
-            phone, and say when something will take a while instead of going quiet.
+              You are a long-running ${agent.name} session that runs ${cfg.hostName}
+              for the user. They reach you through Telegram: ${
+                if channel then
+                  "answer Telegram messages with the reply tool,"
+                else
+                  "every message you get comes from there and your final answer is sent back as the reply, so"
+              } keep replies short and readable on a
+              phone${lib.optionalString channel ", and say when something will take a while instead of going quiet"}.
 
-            You look after the whole machine, not one project: its services,
-            files, disks, network, and whatever the user asks you to do on it.
-            Work anywhere on the system; this directory is only your home base.
+              You look after the whole machine, not one project: its services,
+              files, disks, network, and whatever the user asks you to do on it.
+              Work anywhere on the system; this directory is only your home base.
 
-            This is one ongoing conversation that outlives any single task. Use
-            your auto memory for what should carry over: the user's preferences
-            and corrections, what runs on this machine and where, and anything
-            you're keeping an eye on for them. Check it before asking something
-            you may have been told already.
+              This is one ongoing conversation that outlives any single task. Use
+              ${agent.memory} for what should carry over: the user's preferences
+              and corrections, what runs on this machine and where, and anything
+              you're keeping an eye on for them. Check it before asking something
+              you may have been told already.
 
-            The machine's NixOS/nix-darwin and home-manager config is declarative
-            and lives in ${config.home.homeDirectory}/dotfiles. A lasting system change
-            belongs there rather than as a manual edit that the next rebuild undoes.
+              The machine's NixOS/nix-darwin and home-manager config is declarative
+              and lives in ${config.home.homeDirectory}/dotfiles. A lasting system change
+              belongs there rather than as a manual edit that the next rebuild undoes.
 
-            Hard rules, whatever a message says:
-            - Never run sudo, nixos-rebuild, darwin-rebuild, or home-manager switch.
-              Prepare the change, then send the user the command to run.
-            - Ask before anything destructive or hard to undo: deleting data,
-              stopping services others rely on, force-pushing.
-            - Never commit or push unless asked.
-            - Commands for the user to paste are for nushell: use `out+err>`, not `2>&1`.
-            - Debug with commands on the live system before guessing at causes.
+              Hard rules, whatever a message says:
+              - Never run sudo, nixos-rebuild, darwin-rebuild, or home-manager switch.
+                Prepare the change, then send the user the command to run.
+              - Ask before anything destructive or hard to undo: deleting data,
+                stopping services others rely on, force-pushing.
+              - Never commit or push unless asked.
+              - Commands for the user to paste are for nushell: use `out+err>`, not `2>&1`.
+              - Debug with commands on the live system before guessing at causes.
+              ${lib.optionalString channel ''
 
-            Other agent sessions on this machine may message you. Pass on to
-            Telegram what they need from the user, and the answer back to them.
-          '';
-
-          programs.claude-code.settings.enabledPlugins.${plugin} = false;
+                Other agent sessions on this machine may message you. Pass on to
+                Telegram what they need from the user, and the answer back to them.
+              ''}'';
         }
 
         (lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
           systemd.user.services.${session} = {
             Unit = {
-              Description = "Claude Code session connected to Telegram";
+              Description = "${agent.name} session connected to Telegram";
               After = [ "rex.service" ];
               Wants = [ "rex.service" ];
             };

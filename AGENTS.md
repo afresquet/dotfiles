@@ -204,6 +204,15 @@ which publishes a module for each platform it touches through flake-parts'
   that also build the `hx` package).
 - **Platform**: in home-manager, test `pkgs.stdenv.hostPlatform.isLinux` /
   `isDarwin` inside `config` (`lib.mkIf`), never to choose `imports`.
+- **Coding agents**: the modules that run one unattended (`agent-telegram`,
+  `github-agent`) take it by name (their `agent` option, default
+  `meta.agent`) from the `agents` registry (`modules/ai/agents/`), and nothing
+  in them names an agent. Each agent's own aspect (`claude.nix`, `codex.nix`,
+  `antigravity-cli.nix`) adds its entry, `agents.<name>`: in home-manager how
+  it answers Telegram, in darwin its package, credentials, default model,
+  confinement and transcript format. `sessions.py` in the registry builds the
+  command for a session of any of them. A new agent is its aspect's entry
+  plus a session function, and the modules import its aspect.
 - **Unfree packages**: import `self.modules.<class>.allowed-unfree` and
   append the package name to `allowedUnfree` instead of setting
   `allowUnfree`. A NixOS host passes its list to its home config as
@@ -270,7 +279,8 @@ unstable).
   it in the file's `let` (`inherit (config) meta;`), because a module's own
   `config` argument shadows it. Today: `meta.user` (login and display name),
   `meta.tailnet` (MagicDNS suffix),
-  `meta.repo` (the GitHub flake nh and auto-upgrade use), `meta.keyboard`
+  `meta.repo` (the GitHub flake nh and auto-upgrade use), `meta.agent` (the
+  default coding agent of the Telegram session and the GitHub agent), `meta.keyboard`
   (XKB settings SDDM and Hyprland use), `meta.font`, `meta.ports` (the Mac mini's monitoring daemons), `meta.wallpaper`,
   `meta.keys`.
 - **Between aspects of one configuration**: the aspect that owns a value

@@ -106,4 +106,11 @@ in
     keys.alvarosMacMini
     keys.alvarosMacMiniHost
   ];
+  # The same for `meta.agent = "codex"`: a Codex auth.json (from
+  # `codex login`, copied out of ~/.codex), which seeds the `agent` user's.
+  "codex-agent-auth.age".publicKeys = [
+    keys.afresquet
+    keys.alvarosMacMini
+    keys.alvarosMacMiniHost
+  ];
 }

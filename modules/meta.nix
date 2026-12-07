@@ -48,6 +48,18 @@ in
       };
     };
 
+    agent = mkOption {
+      # Each agent's aspect adds it to the `agents` registry (modules/ai/agents);
+      # the options this is the default of check the name.
+      type = types.str;
+      default = "claude";
+      description = ''
+        Coding agent the unattended sessions run unless they name their own
+        (`agentTelegram.agent`, `githubAgent.agent`). Each has its own
+        credentials, so switching needs those in place first.
+      '';
+    };
+
     repo = mkOption {
       type = types.str;
       default = "github:afresquet/dotfiles";

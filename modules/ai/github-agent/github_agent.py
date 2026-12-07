@@ -3,11 +3,12 @@ the GitHub App is installed on.
 
 One long-running process, the launchd daemon, run as the `agent` user. It
 takes the App's webhook deliveries (proxied here by Tailscale Funnel), queues
-a job per issue/PR, and runs each job as two Claude Code sessions: a
-coordinator that reads the thread and decides whether to ask, implement or
-skip, and an implementer that makes the change in the item's worktree. Only
-this process holds GitHub credentials: it fetches the thread, pushes, opens
-the PR and comments. The agents get none.
+a job per issue/PR, and runs each job as two sessions of the configured
+coding agent (agent_sessions knows how to run each one): a coordinator that
+reads the thread and decides whether to ask, implement or skip, and an
+implementer that makes the change in the item's worktree. Only this process
+holds GitHub credentials: it fetches the thread, pushes, opens the PR and
+comments. The agents get none.
 
 The single argument is the JSON config the Nix module writes.
 """
@@ -29,6 +30,8 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+import agent_sessions
 
 CFG = json.loads(Path(sys.argv[1]).read_text())
 API = "https://api.github.com"
@@ -380,12 +383,12 @@ class Repo:
         git("worktree", "prune", cwd=self.bare, check=False)
 
 
-# ─── Claude ───
+# ─── Agent sessions ───
 
 
-def run_claude(phase, prompt, cwd, out, schema, extra_args):
-    """One Claude Code session in print mode. Every event goes to
-    <out>/<phase>.jsonl (github-agent-watch follows it); returns the
+def run_agent(phase, prompt, cwd, out, schema):
+    """One session of the configured agent, non-interactive. Every event
+    goes to <out>/<phase>.jsonl (github-agent-watch follows it); returns the
     structured output it ended with, or raises."""
     cache = f"{CFG['home']}/.cache"
     env = {
@@ -403,56 +406,31 @@ def run_claude(phase, prompt, cwd, out, schema, extra_args):
         "GITHUB_AGENT": "1",
         "LANG": "en_US.UTF-8",
         "SHELL": CFG["shell"],
-        # Whitespace anywhere is dropped: a token copied from a terminal often
-        # comes with a line break where it wrapped.
-        "CLAUDE_CODE_OAUTH_TOKEN": "".join(Path(CFG["claudeTokenFile"]).read_text().split()),
         "NIX_SSL_CERT_FILE": CFG["caFile"],
         "SSL_CERT_FILE": CFG["caFile"],
     }
     transcript = out / f"{phase}.jsonl"
-    extra_args = protect_clone(phase, extra_args, Path(cwd).parent / ".bare", out)
-    cmd = [
-        CFG["claude"], "-p",
-        "--model", CFG["model"],
-        "--output-format", "stream-json", "--verbose",
-        "--json-schema", json.dumps(schema),
-        "--add-dir", str(out),
-        *extra_args,
-    ]
+    # The clone is `.bare` beside the worktree: a writing phase commits into
+    # it, and no phase may touch its config or hooks, which the dispatcher's
+    # own git reads and would run.
+    bare = Path(cwd).parent / ".bare"
+    cmd, agent_env, stdin, read = agent_sessions.session(
+        CFG["agent"], phase, prompt, cwd, out, schema,
+        write=[str(bare), git("rev-parse", "--absolute-git-dir", cwd=cwd).stdout.strip()],
+        protect=[str(bare / "config"), str(bare / "hooks")],
+    )
     with open(transcript, "w") as stdout, open(out / f"{phase}.stderr", "w") as stderr:
         try:
             rc = subprocess.run(
-                cmd, input=prompt, text=True, cwd=cwd, env=env, stdout=stdout, stderr=stderr,
+                cmd, input=stdin, text=True, cwd=cwd, env={**env, **agent_env}, stdout=stdout, stderr=stderr,
                 timeout=CFG["timeoutMinutes"] * 60,
             ).returncode
         except subprocess.TimeoutExpired:
             raise RuntimeError(f"{phase} timed out after {CFG['timeoutMinutes']} min") from None
-    result = None
-    for line in transcript.read_text().splitlines():
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if event.get("type") == "result":
-            result = event
-    if rc or not result or result.get("structured_output") is None:
-        sub = result and result.get("subtype")
-        raise RuntimeError(f"{phase} exited {rc} ({sub}) without a result")
-    return result["structured_output"]
-
-
-def protect_clone(phase, args, bare, out):
-    """Add the clone's config and hooks to the sandbox's denyWrite: Claude
-    Code protects .git/config and .git/hooks itself, but this clone is
-    `.bare`. The dispatcher's own git reads that config."""
-    args = list(args)
-    i = args.index("--settings") + 1
-    settings = json.loads(Path(args[i]).read_text())
-    fs = settings.setdefault("sandbox", {}).setdefault("filesystem", {})
-    fs["denyWrite"] = [*fs.get("denyWrite", []), str(bare / "config"), str(bare / "hooks")]
-    args[i] = str(out / f"{phase}-settings.json")
-    Path(args[i]).write_text(json.dumps(settings))
-    return args
+    result, why = read(transcript)
+    if rc or result is None:
+        raise RuntimeError(f"{phase} exited {rc} ({why}) without a result")
+    return result
 
 
 # Answers to inline review comments, posted in their threads.
@@ -746,10 +724,10 @@ def work(repo_full, installation, token, issue, force, rebase=False):
         elif resumed:
             decision = saved["decision"]
         else:
-            decision = run_claude(
+            decision = run_agent(
                 "coordinator",
                 CFG["coordinatorPrompt"].replace("@CONTEXT_FILE@", str(context)),
-                path, out, COORDINATOR_SCHEMA, CFG["coordinatorArgs"],
+                path, out, COORDINATOR_SCHEMA,
             )
         if decision["decision"] != "implement":
             # Only a question is posted; a skip is only logged.
@@ -787,10 +765,10 @@ def work(repo_full, installation, token, issue, force, rebase=False):
             # cleanly for the other.
             result = {"status": "done", "summary": f"Rebased onto `{base}`."}
         else:
-            result = run_claude(
+            result = run_agent(
                 "implementer",
                 CFG["implementerPrompt"].replace("@CONTEXT_FILE@", str(context)),
-                path, out, IMPLEMENTER_SCHEMA, CFG["implementerArgs"],
+                path, out, IMPLEMENTER_SCHEMA,
             )
         if rebase_only:
             # The PR is still about what it was; keep its title and body.

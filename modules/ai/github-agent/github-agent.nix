@@ -4,8 +4,14 @@
 # keeps the repos it works on under its own home, asks on the thread when the
 # request isn't clear, posts its plan on an issue and opens a PR once the
 # issue is labelled `agent:plan-approved`. README.md is the runbook.
-{ inputs, self, ... }:
+{
+  inputs,
+  self,
+  config,
+  ...
+}:
 let
+  inherit (config) meta;
   user = "agent";
   home = "/Users/${user}";
   stateDir = "${home}/state";
@@ -50,101 +56,43 @@ in
         ++ cfg.packages;
       path = "${lib.makeBinPath tools}:/nix/var/nix/profiles/default/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
-      # Both agents' shell commands run in Claude Code's sandbox (Seatbelt on
-      # macOS): writes only under the repos and caches, network only to
-      # `allowedDomains`, and neither the secrets, your home nor the Claude
-      # token visible. The `agent` user is the outer boundary.
+      # The coding agent both sessions run, from the agents module, which
+      # knows what each one takes; nothing here depends on which it is.
+      agent = config.agents.${cfg.agent};
+
+      # Both sessions' shell commands run confined (Seatbelt on macOS): writes
+      # only under the repos and caches, network only to `allowedDomains`, and
+      # neither the secrets nor your home visible. How is the agent's own
+      # business (`agent.session`). The `agent` user is the outer boundary.
       denied = [
         "/run/agenix"
         "/private/var/run/agenix.d"
         "/Users/${config.system.primaryUser}"
       ];
-      settings =
-        phase: autoAllowBash:
-        pkgs.writeText "github-agent-${phase}.json" (
-          builtins.toJSON {
-            sandbox = {
-              enabled = true;
-              failIfUnavailable = true;
-              autoAllowBashIfSandboxed = autoAllowBash;
-              allowUnsandboxedCommands = false;
-              network = {
-                inherit (cfg) allowedDomains;
-                # nix asks the daemon, which builds and fetches outside the
-                # sandbox. Seatbelt matches the resolved path, and
-                # /nix/var/nix/daemon-socket/socket links to the /var/run one.
-                allowUnixSockets = [
-                  "/nix/var/nix/daemon-socket/socket"
-                  "/private/var/run/nix-daemon.socket"
-                  # sccache's per-user server, which Rust dev shells point
-                  # RUSTC_WRAPPER at (SCCACHE_SERVER_UDS).
-                  "${home}/.cache/sccache/server.sock"
-                ];
-              };
-              filesystem = {
-                allowWrite = [
-                  cfg.reposDir
-                  "${home}/.cache"
-                ];
-                denyRead = denied;
-              };
-              credentials.envVars = [
-                {
-                  name = "CLAUDE_CODE_OAUTH_TOKEN";
-                  mode = "deny";
-                }
-              ];
-            };
-            # No "Generated with Claude Code" footer or Co-Authored-By trailer.
-            attribution = {
-              commit = "";
-              pr = "";
-            };
-            # The Read and Edit tools aren't sandboxed; these keep them out too.
-            permissions.deny = lib.concatMap (p: [
-              "Read(/${p}/**)"
-              "Edit(/${p}/**)"
-            ]) denied;
-          }
-        );
-
-      # The coordinator only reads; in print mode anything not allowed is
-      # denied rather than asked.
-      coordinatorArgs = [
-        "--settings"
-        "${settings "coordinator" false}"
-        "--allowedTools"
-        "Read"
-        "Glob"
-        "Grep"
-        "WebFetch"
-        "WebSearch"
-        "Bash(git log*)"
-        "Bash(git show*)"
-        "Bash(git diff*)"
-        "Bash(git status*)"
-        "Bash(git blame*)"
-        "Bash(git grep*)"
-        "Bash(ls *)"
-        "Bash(rg *)"
+      writable = [
+        cfg.reposDir
+        "${home}/.cache"
       ];
-      # The implementer runs anything the sandbox allows.
-      implementerArgs = [
-        "--settings"
-        "${settings "implementer" true}"
-        "--permission-mode"
-        "acceptEdits"
-        "--allowedTools"
-        "Read"
-        "Edit"
-        "Write"
-        "Glob"
-        "Grep"
-        "WebFetch"
-        "WebSearch"
-        "TodoWrite"
-        "Bash"
+      # nix asks the daemon, which builds and fetches outside the sandbox.
+      # Seatbelt matches the resolved path, and
+      # /nix/var/nix/daemon-socket/socket links to the /var/run one.
+      unixSockets = [
+        "/nix/var/nix/daemon-socket/socket"
+        "/private/var/run/nix-daemon.socket"
+        # sccache's per-user server, which Rust dev shells point
+        # RUSTC_WRAPPER at (SCCACHE_SERVER_UDS).
+        "${home}/.cache/sccache/server.sock"
       ];
+      session = agent.session {
+        name = "github-agent";
+        inherit
+          home
+          denied
+          writable
+          unixSockets
+          ;
+        inherit (cfg) allowedDomains;
+      };
 
       configFile = pkgs.writeText "github-agent.json" (
         builtins.toJSON {
@@ -153,7 +101,6 @@ in
             label
             reposDir
             trustedBots
-            model
             timeoutMinutes
             concurrency
             ;
@@ -162,19 +109,27 @@ in
             path
             stateDir
             port
-            coordinatorArgs
-            implementerArgs
             ;
+          # What sessions.py takes: the coordinator only reads, the
+          # implementer writes.
+          agent = removeAttrs session [ "phases" ] // {
+            name = cfg.agent;
+            exe = lib.getExe agent.package;
+            credentialFile = if agent.secret == null then null else secrets.${agent.secret}.path;
+            model = if cfg.model == null then agent.model else cfg.model;
+            phases = {
+              coordinator = session.phases.read;
+              implementer = session.phases.write;
+            };
+          };
           needsInfoLabel = "${cfg.label}:needs-info";
           planApprovedLabel = "${cfg.label}:plan-approved";
           keyFile = secrets.github-agent.path;
           webhookSecretFile = secrets.github-webhook.path;
-          claudeTokenFile = secrets.claude-agent-token.path;
           caFile = ca;
           shell = lib.getExe pkgs.bashInteractive;
           git = lib.getExe pkgs.git;
           openssl = lib.getExe pkgs.openssl;
-          claude = lib.getExe pkgs.claude-code;
           coordinatorPrompt = builtins.readFile ./coordinator.md;
           implementerPrompt = builtins.readFile ./implementer.md;
         }
@@ -182,6 +137,7 @@ in
 
       dispatcher = pkgs.writers.writePython3Bin "github-agent" {
         flakeIgnore = [ "E501" ];
+        libraries = [ config.agentSessions ];
       } (builtins.readFile ./github_agent.py);
 
       # `github-agent-watch [owner/repo#n]`: follow an agent session live
@@ -211,19 +167,9 @@ in
           tail -n +1 -F "$file" | jq -rR --unbuffered '
             fromjson? |
             def short: tostring | gsub("\n"; " ") | .[0:200];
-            if .type == "assistant" then
-              .message.content[] |
-              if .type == "text" then "💬 \(.text)"
-              elif .type == "thinking" then "💭 \(.thinking)"
-              elif .type == "tool_use" then
-                "🔧 \(.name) \(.input | .command // .file_path // .pattern // .url // . | short)"
-              else empty end
-            elif .type == "user" then
-              .message.content[]? | select(.type? == "tool_result") |
-              "   ↳ \(.content | if type == "array" then map(.text? // "") | join(" ") else . end | short)"
-            elif .type == "result" then
-              "✅ \(.subtype) after \((.duration_ms // 0) / 60000 | floor) min, \(.num_turns // "?") turns"
-            else empty end' &
+            # Whichever agent wrote the transcript (no apostrophes in the
+            # filters: this is in quotes).
+            ${lib.concatMapStringsSep ",\n" (a: "(${a.transcript})") (lib.attrValues config.agents)}' &
           pipeline=$!
           trap 'kill -- -$pipeline 2>/dev/null' EXIT INT TERM
           if [ -t 0 ]; then
@@ -290,6 +236,10 @@ in
     {
       imports = [
         inputs.agenix.darwinModules.default
+        # Every agent `githubAgent.agent` can name.
+        self.modules.darwin.claude
+        self.modules.darwin.codex
+        self.modules.darwin.antigravity-cli
         self.modules.darwin.allowed-unfree
         self.modules.darwin.daemon-users
         self.modules.darwin.tailscale
@@ -332,20 +282,27 @@ in
           '';
         };
 
+        agent = lib.mkOption {
+          type = lib.types.enum (lib.attrNames config.agents);
+          default = meta.agent;
+          description = "Coding agent both sessions run (the agents module defines them). Its credentials have to be in place first, see README.md.";
+        };
+
         model = lib.mkOption {
-          type = lib.types.str;
-          default = "opus";
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          description = "Model the sessions run on; null is the agent's default.";
         };
 
         timeoutMinutes = lib.mkOption {
           type = lib.types.ints.positive;
           default = 60;
-          description = "Per Claude session (coordinator, implementer).";
+          description = "Per session (coordinator, implementer).";
         };
 
         concurrency = lib.mkOption {
           type = lib.types.ints.positive;
-          # Each run is a Claude session plus Nix evaluations; the host decides
+          # Each run is an agent session plus Nix evaluations; the host decides
           # how many fit next to whatever else it runs.
           default = 1;
           description = "Issues and PRs worked on at once.";
@@ -379,7 +336,7 @@ in
       };
 
       config = {
-        allowedUnfree = [ "claude-code" ];
+        allowedUnfree = agent.unfree;
 
         daemonUsers.${user} = {
           uid = 483;
@@ -398,11 +355,13 @@ in
 
         age.secrets =
           lib.genAttrs
-            [
-              "github-agent"
-              "github-webhook"
-              "claude-agent-token"
-            ]
+            (
+              [
+                "github-agent"
+                "github-webhook"
+              ]
+              ++ lib.optional (agent.secret != null) agent.secret
+            )
             (name: {
               file = ../../../secrets/${name}.age;
               owner = user;
