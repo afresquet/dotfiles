@@ -6,7 +6,7 @@
       cfg = config.zigbee;
       # Z2M frontend, host-local.
       port = 8080;
-      # Mosquitto, loopback only.
+      # Mosquitto, LAN + loopback (Z2M, HA, and LAN clients like the TV's Vetro bridge).
       mqttPort = 1883;
     in
     {
@@ -25,8 +25,8 @@
       };
 
       config = {
-        # Loopback-only, anonymous. Single-host trust boundary — only Z2M (and
-        # later HA's MQTT integration, both on this host) connect to the broker.
+        # Anonymous on the trusted home LAN so local clients (Z2M, HA, and the
+        # TV's Vetro MQTT bridge) connect without managing broker credentials.
         # `acl = [ "topic readwrite #" ]` is required: the NixOS module always
         # emits `acl_file` for the listener even with zero users, and an empty
         # ACL file is deny-everything in mosquitto. Without this line every
@@ -35,7 +35,7 @@
           enable = true;
           listeners = [
             {
-              address = "127.0.0.1";
+              address = "0.0.0.0";
               port = mqttPort;
               omitPasswordAuth = true;
               settings.allow_anonymous = true;
@@ -43,6 +43,8 @@
             }
           ];
         };
+
+        networking.firewall.allowedTCPPorts = [ mqttPort ];
 
         services.zigbee2mqtt = {
           enable = true;

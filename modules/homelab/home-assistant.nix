@@ -93,12 +93,18 @@
         # the bridge, but pairing/communication is TCP — without these open, iOS
         # sees the announce, gets a connection refused, and shows
         # "device not accessible". Range covers ~11 bridges, plenty.
-        networking.firewall.allowedTCPPortRanges = [
-          {
-            from = 21063;
-            to = 21073;
-          }
-        ];
+        # Port 8123 is also open on the LAN so devices without Tailscale (e.g.
+        # the TV's Vetro Home Assistant card) can reach HA's REST API (still
+        # gated by a long-lived access token).
+        networking.firewall = {
+          allowedTCPPorts = [ 8123 ];
+          allowedTCPPortRanges = [
+            {
+              from = 21063;
+              to = 21073;
+            }
+          ];
+        };
         reverseProxy.services.home-assistant = {
           upstream = "127.0.0.1:8123";
         };
