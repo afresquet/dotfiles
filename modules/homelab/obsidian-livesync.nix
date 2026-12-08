@@ -1,7 +1,7 @@
 # CouchDB as the server for Obsidian's Self-hosted LiveSync plugin, at
 # https://obsidian.<domain> (Obsidian on iOS only syncs over HTTPS with a
 # trusted certificate).
-{ self, ... }:
+{ inputs, self, ... }:
 {
   flake.modules.nixos.obsidian-livesync =
     {
@@ -16,6 +16,7 @@
     in
     {
       imports = [
+        inputs.agenix.nixosModules.default
         self.modules.nixos.caddy
         self.modules.nixos.dashboard
         self.modules.nixos.monitoring-options
@@ -66,10 +67,17 @@
       # the hash to its writable local.ini, where it would override the
       # secret after a password change. Admins come only from the secret.
       systemd.services.couchdb.preStart = lib.mkAfter ''
-        if [ -f ${couchdb.configFile} ]; then
-          ${lib.getExe pkgs.gawk} '/^\[/ { skip = ($0 == "[admins]") } !skip' ${couchdb.configFile} > ${couchdb.configFile}.tmp
-          mv ${couchdb.configFile}.tmp ${couchdb.configFile}
-        fi
+        (
+          set -euo pipefail
+          umask 077
+          cfg=${lib.escapeShellArg couchdb.configFile}
+          if [ -f "$cfg" ]; then
+            tmp="$cfg.tmp"
+            trap 'rm -f "$tmp"' EXIT
+            ${lib.getExe pkgs.gawk} '/^\[/ { skip = ($0 == "[admins]") } !skip' "$cfg" > "$tmp"
+            mv -f "$tmp" "$cfg"
+          fi
+        )
       '';
 
       reverseProxy.services.obsidian = {
@@ -111,11 +119,15 @@
           enable = true;
           config = {
             ProgramArguments = [
+              "/bin/sh"
+              "-c"
+              ''/bin/wait4path "$0" && exec "$0" "$@"''
               "${config.programs.obsidian.package}/Applications/Obsidian.app/Contents/MacOS/Obsidian"
             ];
             # Relaunched if it quits or crashes, so the copy never goes stale.
             KeepAlive = true;
             RunAtLoad = true;
+            ThrottleInterval = 60;
             ProcessType = "Interactive";
             LimitLoadToSessionType = "Aqua";
             StandardOutPath = "${config.home.homeDirectory}/Library/Logs/obsidian.log";

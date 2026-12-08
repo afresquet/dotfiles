@@ -49,7 +49,8 @@
           trap 'adb kill-server >/dev/null 2>&1 || true' EXIT
 
           # Both power fully off or drop off the network asleep, so an unreachable one is fine.
-          if ! timeout 5 bash -c "</dev/tcp/$1/5555" 2>/dev/null; then
+          # shellcheck disable=SC2016
+          if ! timeout 5 bash -c 'exec <"/dev/tcp/$1/5555"' _ "$1" 2>/dev/null; then
             echo "$target unreachable, off"
             exit 0
           fi
@@ -67,7 +68,7 @@
           }
           on() { adb -s "$target" shell "$@" | tr -d '\r'; }
           # Exact match: `pgrep -f` also finds the `sh -c` adb runs it in.
-          running() { adb -s "$target" shell "ps -A -o ARGS | grep -qx 'sh $remote'"; }
+          running() { adb -s "$target" shell "ps -A -o ARGS | grep -Fqx 'sh $remote'"; }
           connect
 
           # The projector's "wifi ADB" switch turns on wireless debugging, which
@@ -81,7 +82,7 @@
           fi
           # Approved keys otherwise expire after 7 days without a connection.
           if [ "$(on settings get global adb_allowed_connection_time)" != 0 ]; then
-            on settings put global adb_allowed_connection_time 0
+            on settings put global adb_allowed_connection_time 0 || true
           fi
           # Network ADB comes back on boot from persist.adb.tcp.port, but without
           # service.adb.tcp.port SystemUI treats the approval prompt as USB and
@@ -99,7 +100,7 @@
           if [ "$(on sha256sum "$remote" 2>/dev/null | cut -d' ' -f1)" != "$(sha256sum < "$script" | cut -d' ' -f1)" ]; then
             echo "installing $remote"
             adb -s "$target" push "$script" "$remote" >/dev/null
-            on chmod 666 "$remote"
+            on chmod 600 "$remote"
             restart=1
           fi
           if [ -n "$restart" ] || ! running; then
@@ -144,6 +145,7 @@
             environment.ANDROID_ADB_SERVER_PORT = toString d.serverPort;
             serviceConfig = {
               Type = "oneshot";
+              TimeoutStartSec = "2min";
               ExecStart = "${lib.getExe watchdog} ${d.address} ${d.script}";
               # The primary user's ADB key (~/.android/adbkey) is the one both
               # devices trust.

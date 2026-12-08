@@ -160,6 +160,52 @@ in
         # Lives here (with the rest of the Grafana wiring) rather than in the
         # mac-mini host config because it's only useful where Grafana runs.
         environment.systemPackages = [ pkgs.export-grafana-dashboard ];
+
+        # Prometheus and Loki have no authentication and all three daemons bind
+        # 0.0.0.0 so loopback datasources and Tailscale traffic both work. A
+        # dedicated pf anchor blocks LAN access to only those ports while
+        # leaving loopback, Tailscale (CGNAT + ULA) and every other port alone.
+        environment.etc =
+          let
+            portList = lib.concatMapStringsSep ", " toString [
+              ports.grafana
+              ports.prometheus
+              ports.loki
+            ];
+          in
+          {
+            "pf.anchors/org.nixos.monitoring".text = ''
+              monitoring_ports = "{ ${portList} }"
+              pass in quick on lo0 proto tcp to any port $monitoring_ports
+              pass in quick proto tcp from { 127.0.0.0/8, ::1, 100.64.0.0/10, fd7a:115c:a1e0::/48 } to any port $monitoring_ports
+              block drop in quick proto tcp to any port $monitoring_ports
+            '';
+            "pf.monitoring.conf".text = ''
+              include "/etc/pf.conf"
+              anchor "org.nixos.monitoring"
+              load anchor "org.nixos.monitoring" from "/etc/pf.anchors/org.nixos.monitoring"
+            '';
+          };
+
+        # Reload on every activation and at boot (after /nix mounts, since
+        # /etc/pf.monitoring.conf links into /etc/static).
+        launchd.daemons.monitoring-pf.serviceConfig = {
+          Label = "org.nixos.monitoring-pf";
+          ProgramArguments = [
+            "/bin/sh"
+            "-c"
+            ''
+              /bin/wait4path /etc/pf.monitoring.conf
+              /sbin/pfctl -Ef /etc/pf.monitoring.conf
+            ''
+          ];
+          RunAtLoad = true;
+          StandardOutPath = "/var/log/monitoring-pf.log";
+          StandardErrorPath = "/var/log/monitoring-pf.log";
+        };
+        system.activationScripts.postActivation.text = lib.mkAfter ''
+          /sbin/pfctl -Ef /etc/pf.monitoring.conf
+        '';
       };
     };
 }

@@ -61,16 +61,20 @@ in
       agent = config.agents.${cfg.agent};
 
       # Both sessions' shell commands run confined (Seatbelt on macOS): writes
-      # only under the repos and caches, network only to `allowedDomains`, and
-      # neither the secrets nor your home visible. How is the agent's own
-      # business (`agent.session`). The `agent` user is the outer boundary.
+      # only under the session's worktree, its bare git dir and caches, network
+      # only to `allowedDomains`, and neither the secrets nor your home visible.
+      # How is the agent's own business (`agent.session`). The `agent` user is
+      # the outer boundary.
       denied = [
         "/run/agenix"
+        "/var/run/agenix"
+        "/var/run/agenix.d"
         "/private/var/run/agenix.d"
         "/Users/${config.system.primaryUser}"
       ];
+      # Per-session worktree and its .bare git dir are granted by sessions.py
+      # so a session on one repo cannot touch another repo's .bare/hooks.
       writable = [
-        cfg.reposDir
         "${home}/.cache"
       ];
       # nix asks the daemon, which builds and fetches outside the sandbox.
@@ -142,6 +146,11 @@ in
 
       # `github-agent-watch [owner/repo#n]`: follow an agent session live
       # (the latest one by default), or replay a finished one.
+      watchFilter = pkgs.writeText "github-agent-watch.jq" ''
+        fromjson? |
+        def short: tostring | gsub("\n"; " ") | .[0:200];
+        ${lib.concatMapStringsSep ",\n" (a: "(${a.transcript})") (lib.attrValues config.agents)}
+      '';
       watch = pkgs.writeShellApplication {
         name = "github-agent-watch";
         runtimeInputs = with pkgs; [
@@ -152,7 +161,11 @@ in
         text = ''
           dir=${lib.escapeShellArg stateDir}
           if [ $# -gt 0 ]; then
-            dir="$dir/''${1%%#*}/''${1##*#}"
+            if [[ "$1" == *#* ]]; then
+              dir="$dir/''${1%%#*}/''${1##*#}"
+            else
+              dir="$dir/$1"
+            fi
           fi
           file=$(find "$dir" -name '*.jsonl' -printf '%T@ %p\n' 2>/dev/null |
             sort -rn | head -n 1 | cut -d' ' -f2- || true)
@@ -161,17 +174,12 @@ in
             exit 1
           fi
           echo "following $file (q to quit)"
-          # Job control puts the pipeline in its own process group, so q can
-          # stop tail and jq together.
+          # Job control puts the subshell in its own process group, so q can
+          # stop tail and jq together (a bare pipeline sets PGID to tail, not $!).
           set -m
-          tail -n +1 -F "$file" | jq -rR --unbuffered '
-            fromjson? |
-            def short: tostring | gsub("\n"; " ") | .[0:200];
-            # Whichever agent wrote the transcript (no apostrophes in the
-            # filters: this is in quotes).
-            ${lib.concatMapStringsSep ",\n" (a: "(${a.transcript})") (lib.attrValues config.agents)}' &
+          ( tail -n +1 -F "$file" | jq -rR --unbuffered -f ${watchFilter} ) &
           pipeline=$!
-          trap 'kill -- -$pipeline 2>/dev/null' EXIT INT TERM
+          trap 'kill -- -$pipeline 2>/dev/null || true' EXIT INT TERM
           if [ -t 0 ]; then
             while IFS= read -rsn1 key; do
               [ "$key" = q ] && break

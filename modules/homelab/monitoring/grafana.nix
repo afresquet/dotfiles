@@ -68,6 +68,7 @@ in
                 url = "https://grafana.com/api/dashboards/${toString id}/revisions/${toString pin.revision}/download";
                 inherit (pin) hash;
               };
+          filterFile = pkgs.writeText "grafana-dashboard-${name}.jq" "${fixDashboard} | ${extraFilter}";
         in
         pkgs.runCommand "grafana-dashboard-${name}.json"
           {
@@ -79,7 +80,7 @@ in
             # mistakes (returning null, an array, dropping the whole document) at
             # build time instead of at Grafana load time, where they'd just be a
             # silent "dashboard not found".
-            jq '${fixDashboard} | ${extraFilter}' ${raw} > dashboard.json
+            jq -f ${filterFile} ${raw} > dashboard.json
             jq -e 'type == "object" and has("title") and (has("panels") or has("rows"))' \
               dashboard.json > /dev/null \
               || { echo "dashboard ${name}: post-filter output is not a Grafana dashboard object" >&2; exit 1; }
@@ -261,11 +262,27 @@ in
                   /bin/wait4path "$0"
                 ''
                 # Polled, not wait4path: that only re-checks on a mount, so a
-                # file agenix writes after Grafana starts never wakes it.
-                + lib.concatMapStrings (f: ''
-                  while [ ! -r ${f} ]; do sleep 1; done
-                  set -a; . ${f}; set +a
-                '') cfg.grafanaEnvironmentFiles
+                # file agenix writes after Grafana starts never wakes it. Bound
+                # the wait so a missing/unreadable secret logs and backs off via
+                # ThrottleInterval instead of spinning silently forever.
+                + lib.concatMapStrings (
+                  f:
+                  let
+                    qf = lib.escapeShellArg f;
+                  in
+                  ''
+                    i=0
+                    while [ ! -r ${qf} ]; do
+                      i=$((i + 1))
+                      if [ "$i" -ge 60 ]; then
+                        echo "grafana: timed out waiting for ${f}" >&2
+                        exit 1
+                      fi
+                      sleep 1
+                    done
+                    set -a; . ${qf}; set +a
+                  ''
+                ) cfg.grafanaEnvironmentFiles
                 + ''
                   exec "$0" "$@"
                 ''

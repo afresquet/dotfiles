@@ -35,8 +35,6 @@ in
             rexPhone
           ];
 
-          services.libinput.touchpad.disableWhileTyping = true;
-
           # The 7040 firmware has no S3 ("deep"), only s2idle, which reaches
           # hardware sleep fine but still drains the battery over a night or a
           # weekend in a bag. On battery, closing the lid suspends and

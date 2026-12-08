@@ -38,7 +38,6 @@ in
             attic
             obsidian-livesync
             projector
-            auto-upgrade
             agent-telegram
           ];
 
@@ -73,9 +72,12 @@ in
           # `extraUpFlags` is only applied when an unauthenticated node runs
           # `tailscale up`. Reconcile routes on every activation for an already
           # authenticated server as well.
-          services.tailscale.extraSetFlags = [
-            "--advertise-routes=192.168.0.37/32"
-          ];
+          services.tailscale = {
+            useRoutingFeatures = "server";
+            extraSetFlags = [
+              "--advertise-routes=192.168.0.37/32"
+            ];
+          };
 
           nixpkgs.overlays = [
             # The Pi's system runs the stable nixpkgs nixos-raspberrypi pins (for its
@@ -106,13 +108,10 @@ in
             )
           ];
 
-          networking.networkmanager = {
-            enable = true;
-            # Hand DNS over to Pi-hole (so the Pi resolves *.ts.net via the dnsmasq
-            # forwarder we add in pihole.nix). Without this, NetworkManager would
-            # rewrite resolv.conf with the router's DNS on every link change.
-            dns = "none";
-          };
+          # Hand DNS over to Pi-hole (so the Pi resolves *.ts.net via the dnsmasq
+          # forwarder we add in pihole.nix). Without this, NetworkManager would
+          # rewrite resolv.conf with the router's DNS on every link change.
+          networking.networkmanager.dns = "none";
           networking.nameservers = [ "127.0.0.1" ];
 
           age.secrets.desktop-mac = {
@@ -127,8 +126,6 @@ in
               '';
             })
           ];
-
-          time.timeZone = "Europe/Madrid";
 
           # Headless: nobody is around to reboot it for a kernel update.
           # Upgrade (and so possibly reboot) only overnight, checking hourly so a
@@ -176,6 +173,7 @@ in
             "kernel.hung_task_panic" = 1;
             "kernel.panic" = 10;
           };
+          # Silences the 26.11 default-change warning on stateVersion 25.05.
           boot.zfs.forceImportRoot = false;
 
           # Disable the system-wide NSS cache daemon (nsncd). It runs in the host's
@@ -186,6 +184,12 @@ in
           # network namespace.
           services.nscd.enable = false;
           system.nssModules = lib.mkForce [ ];
+          # avahi.nix enables nssmdns, which would otherwise leave mdns*_minimal
+          # in nsswitch.conf pointing at libraries stripped by nssModules = [].
+          services.avahi = {
+            nssmdns4 = lib.mkForce false;
+            nssmdns6 = lib.mkForce false;
+          };
           # Several *arr systemd units have BindReadOnlyPaths=/run/nscd baked into
           # their hardening config (upstream assumes nscd is always running). Create
           # an empty target so the mount-namespace setup succeeds.
@@ -230,7 +234,8 @@ in
             devices = [
               {
                 device = "/dev/disk/by-id/ata-TOSHIBA_MQ04UBB400_Z1BAT1QNT";
-                options = "-d sat";
+                # -n standby,q skips SMART polls while the drive is spun down.
+                options = "-d sat -n standby,q";
               }
               { device = "/dev/disk/by-id/nvme-CT500P310SSD8_25475480C930"; }
             ];
@@ -286,7 +291,6 @@ in
       {
         imports = with self.modules.homeManager; [
           base
-          wl-clipboard
           auto-upgrade
           agent-telegram
         ];

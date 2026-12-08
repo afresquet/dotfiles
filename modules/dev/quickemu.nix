@@ -22,7 +22,7 @@
   # it: it takes the controller away from the host entirely, so it is only
   # worth importing while a guest actually needs real USB hardware.
   flake.modules.nixos.quickemu-usb-passthrough =
-    { config, ... }:
+    { config, pkgs, ... }:
     {
       imports = with self.modules.nixos; [
         primary-user
@@ -51,14 +51,15 @@
         options vfio-pci ids=1022:149c
       '';
 
-      # Let the desktop user open /dev/vfio/* without root. The 045e rule is a
-      # fallback for `-device usb-host` on the emulated buses. OWNER rather
-      # than TAG+="uaccess": extraRules land in 99-local.rules, after the
-      # uaccess handler has run.
-      services.udev.extraRules = ''
-        SUBSYSTEM=="usb", ATTR{idVendor}=="045e", OWNER="${config.system.primaryUser}"
-        SUBSYSTEM=="vfio", OWNER="${config.system.primaryUser}"
-      '';
+      # Let the active desktop session open /dev/vfio/* without root. The 045e
+      # rule is a fallback for `-device usb-host` on the emulated buses.
+      # Packaged as 70-* (before 73-seat-late.rules) so TAG+="uaccess" applies.
+      services.udev.packages = [
+        (pkgs.writeTextDir "etc/udev/rules.d/70-quickemu-vfio.rules" ''
+          SUBSYSTEM=="usb", ATTR{idVendor}=="045e", TAG+="uaccess"
+          SUBSYSTEM=="vfio", TAG+="uaccess"
+        '')
+      ];
 
       # VFIO pins the guest's entire RAM, so the default 8MB memlock ceiling is far
       # too low and qemu fails to start with "Cannot allocate memory".

@@ -193,9 +193,8 @@ which publishes a module for each platform it touches through flake-parts'
 - **Optional integrations** are their own small aspect that imports both
   sides and wires them together, and a host includes it. No aspect checks
   whether another is present (no `options ? x`, no
-  `config.services.x.enable` guards): `auto-upgrade-telegram` imports
-  `auto-upgrade` and `agent-telegram` and turns on the upgrade messages; the
-  desktops have auto-upgrade without a bot and don't import it.
+  `config.services.x.enable` guards): `monitoring-telegram` imports
+  `monitoring` and `agent-telegram` and routes Grafana alerts to Telegram.
 - **One aspect, several files**: a big aspect can be split; every file that
   defines `flake.modules.<class>.<name>` adds to the same aspect (see
   monitoring).
@@ -237,7 +236,7 @@ which publishes a module for each platform it touches through flake-parts'
 
 | Aspect | Imports | Used by |
 |--------|---------|---------|
-| `nixos.base` | allowed-unfree, primary-user, auto-upgrade, cachix, nix-settings, avahi, bluetooth, nushell, rex, ssh, tailscale; the overlays | every NixOS host |
+| `nixos.base` | allowed-unfree, primary-user, auto-upgrade, cachix, nh, nix-settings, avahi, bluetooth, locale, network, nushell, rex, ssh, tailscale; the overlays | every NixOS host |
 | `nixos.desktop` | `base`, GUI programs, gaming, audio, SDDM, Hyprland, ... | desktop, laptop |
 | `nixos.server` | `base`, pihole, caddy, dashboard, monitoring | the Pi (its apps are listed in its host file) |
 | `darwin.base` | Determinate Nix and its shared settings, cachix, nushell, rex (the app, a Homebrew cask), the overlays, stateVersion and platform | both Macs |

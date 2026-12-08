@@ -21,6 +21,12 @@ CHAT = os.environ["TELEGRAM_CHAT_ID"]
 # The conversation every message continues. One per agent: the directory is
 # shared, and one agent's ID means nothing to another.
 CONVERSATION = Path(f"conversation-{AGENT}")
+OFFSET = Path(f"offset-{AGENT}")
+TURN_TIMEOUT = 1800
+
+
+def redact(err):
+    return str(err).replace(TOKEN, "<redacted>")
 
 
 def telegram(method, patience=30, **params):
@@ -46,16 +52,19 @@ def failure(run):
 def codex(text, conversation):
     last = Path("last-message")
     last.unlink(missing_ok=True)
-    run = subprocess.run(
-        [
-            # What leaves the workspace sandbox goes to automatic review, as
-            # nobody is there to approve it.
-            EXE, "exec", "--approve-for-me",
-            *(["resume", conversation] if conversation else []),
-            "--skip-git-repo-check", "--json", "--output-last-message", str(last), "-",
-        ],
-        input=text, capture_output=True, text=True,
-    )
+    try:
+        run = subprocess.run(
+            [
+                # What leaves the workspace sandbox goes to automatic review, as
+                # nobody is there to approve it.
+                EXE, "exec", "--approve-for-me",
+                *(["resume", conversation] if conversation else []),
+                "--skip-git-repo-check", "--json", "--output-last-message", str(last), "-",
+            ],
+            input=text, capture_output=True, text=True, timeout=TURN_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        return f"{AGENT} timed out after {TURN_TIMEOUT}s", conversation
     for line in run.stdout.splitlines():
         try:
             event = json.loads(line)
@@ -67,14 +76,17 @@ def codex(text, conversation):
 
 
 def antigravity(text, conversation):
-    run = subprocess.run(
-        [
-            EXE, "--output-format", "json", "--sandbox", "--mode", "auto",
-            *(["--conversation", conversation] if conversation else []),
-            f"--print={text}",
-        ],
-        stdin=subprocess.DEVNULL, capture_output=True, text=True,
-    )
+    try:
+        run = subprocess.run(
+            [
+                EXE, "--output-format", "json", "--sandbox", "--mode", "auto",
+                *(["--conversation", conversation] if conversation else []),
+                f"--print={text}",
+            ],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TURN_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        return f"{AGENT} timed out after {TURN_TIMEOUT}s", conversation
     try:
         out = json.loads(run.stdout)
     except ValueError:
@@ -99,17 +111,18 @@ def handle(text):
 
 
 def main():
-    offset = 0
+    offset = int(OFFSET.read_text().strip()) if OFFSET.exists() else 0
     while True:
         try:
             # A long poll: Telegram holds the request until a message comes.
             updates = telegram("getUpdates", patience=70, offset=offset, timeout=50, allowed_updates=["message"])
         except Exception as e:
-            print(f"getUpdates: {e}", flush=True)
+            print(f"getUpdates: {redact(e)}", flush=True)
             time.sleep(5)
             continue
         for update in updates:
             offset = update["update_id"] + 1
+            OFFSET.write_text(str(offset))
             message = update.get("message") or {}
             # Only the owner's chat; anyone else's messages are dropped.
             if str(message.get("chat", {}).get("id")) != CHAT or not message.get("text"):
@@ -118,9 +131,10 @@ def main():
             try:
                 handle(message["text"])
             except Exception as e:
-                print(f"failed: {e}", flush=True)
+                err = redact(e)
+                print(f"failed: {err}", flush=True)
                 try:
-                    send(f"I failed: {e}")
+                    send(f"I failed: {err}")
                 except Exception:
                     pass
 

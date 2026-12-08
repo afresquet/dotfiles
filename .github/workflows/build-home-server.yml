@@ -3,12 +3,17 @@ name: Build Home-Server SD image
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Reclaim disk space
         run: |
@@ -17,12 +22,7 @@ jobs:
           docker system prune -af || true
           df -h /
 
-      - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@v23
-        with:
-          extra-conf: |
-            extra-substituters = https://nixos-raspberrypi.cachix.org
-            extra-trusted-public-keys = nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI=
+      - uses: ./.github/actions/setup-nix
 
       - name: Build Home-Server SD image
         run: nix build .#nixosConfigurations.Home-Server.config.system.build.sdImage -L

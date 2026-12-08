@@ -24,8 +24,8 @@ on:
   pull_request:
   workflow_call:
     inputs:
-      patch:
-        description: Candidate update to build, as a git diff (see setup-nix).
+      patch-artifact:
+        description: Artifact holding the candidate update patch (see setup-nix).
         type: string
         default: ""
 
@@ -49,10 +49,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: ./.github/actions/setup-nix
         with:
-          patch: ${{ inputs.patch }}
+          patch-artifact: ${{ inputs.patch-artifact }}
 
       - name: Build matrix
         id: matrix
@@ -83,6 +84,8 @@ jobs:
       matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Reclaim disk space
         if: runner.os == 'Linux'
@@ -95,7 +98,7 @@ jobs:
 
       - uses: ./.github/actions/setup-nix
         with:
-          patch: ${{ inputs.patch }}
+          patch-artifact: ${{ inputs.patch-artifact }}
 
       # --keep-going and a timeout below the job's leave the push below
       # whatever did build when something fails or the build runs out of time,
@@ -103,8 +106,10 @@ jobs:
       - name: Build
         id: build
         timeout-minutes: 240
+        env:
+          INSTALLABLE: ${{ matrix.installable }}
         run: |
-          out=$(nix build --no-link --keep-going --print-out-paths '${{ matrix.installable }}')
+          out=$(nix build --no-link --keep-going --print-out-paths "$INSTALLABLE")
           echo "$out"
           echo "out=$out" >> "$GITHUB_OUTPUT"
 

@@ -162,9 +162,6 @@
       users.users = lib.mkMerge [
         (lib.mapAttrs (_: _: { extraGroups = [ "media" ]; }) mediaApps)
         {
-          qbittorrent.extraGroups = [ "media" ];
-        }
-        {
           # services.lidarr.enable is no longer set (we run the nightly
           # container instead), so the user it used to create must be declared
           # explicitly. Same uid/home as nixpkgs used, so file ownership in
@@ -261,10 +258,12 @@
             "bazarr"
           ]
           (_: {
+            unitConfig.RequiresMountsFor = [ dataRoot ];
             serviceConfig.UMask = lib.mkForce "0002";
           })
         )
         {
+          podman-lidarr.unitConfig.RequiresMountsFor = [ dataRoot ];
           # Confine prowlarr (the only native service that touches public
           # indexer sites) to the VPN namespace.
           prowlarr.vpnConfinement = {
@@ -278,6 +277,31 @@
         # re-keyed config.xml gets picked up.
         (lib.mapAttrs' (
           appName: app:
+          let
+            extractor = pkgs.writeShellApplication {
+              name = "exportarr-${appName}-key";
+              runtimeInputs = [
+                pkgs.coreutils
+                pkgs.gnugrep
+              ];
+              text = ''
+                install -d -m 0700 /run/exportarr
+                for _ in $(seq 1 30); do
+                  grep -q '<ApiKey>' ${lib.escapeShellArg app.configPath} 2>/dev/null && break
+                  sleep 1
+                done
+                key=$(grep -oP '(?<=<ApiKey>)[^<]+' ${lib.escapeShellArg app.configPath} || true)
+                if [ -z "$key" ]; then
+                  echo "${appName} API key not found in ${app.configPath}" >&2
+                  exit 1
+                fi
+                umask 077
+                tmp=/run/exportarr/${appName}-key.tmp
+                printf '%s\n' "$key" > "$tmp"
+                mv -f "$tmp" /run/exportarr/${appName}-key
+              '';
+            };
+          in
           lib.nameValuePair "exportarr-${appName}-key" {
             description = "Extract API key for ${appName} exportarr";
             requiredBy = [ "prometheus-exportarr-${appName}-exporter.service" ];
@@ -285,21 +309,10 @@
             # lidarr runs as a podman container (nightly branch for plugins),
             # so the unit name is `podman-lidarr.service`, not `lidarr.service`.
             after = [ (if appName == "lidarr" then "podman-lidarr.service" else "${appName}.service") ];
-            serviceConfig.Type = "oneshot";
-            script = ''
-              install -d -m 0755 /run/exportarr
-              for _ in $(seq 1 30); do
-                [ -s "${app.configPath}" ] && break
-                sleep 1
-              done
-              if [ ! -s "${app.configPath}" ]; then
-                echo "${appName} config.xml not present at ${app.configPath}" >&2
-                exit 1
-              fi
-              umask 077
-              ${lib.getExe pkgs.gnugrep} -oP '(?<=<ApiKey>)[^<]+' "${app.configPath}" \
-                > /run/exportarr/${appName}-key
-            '';
+            serviceConfig = {
+              Type = "oneshot";
+              ExecStart = lib.getExe extractor;
+            };
           }
         ) arrExporters)
       ];

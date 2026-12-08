@@ -59,6 +59,10 @@
       systemd.services.soft-serve.serviceConfig.ExecStartPost = lib.getExe (
         pkgs.writeShellApplication {
           name = "soft-serve-lock-down";
+          runtimeInputs = [
+            pkgs.coreutils
+            pkgs.gnugrep
+          ];
           text = ''
             db=${stateDir}/soft-serve.db
             for _ in $(seq 50); do
@@ -81,47 +85,58 @@
       # Daily snapshots on the HDD. Each one is a full tree, but unchanged files
       # are hardlinks to the previous snapshot, so they cost almost nothing.
       # Snapshots (not a mirror) so a deleted or force-pushed repo is recoverable.
-      systemd.services.git-server-backup = {
-        description = "Snapshot the git server to the HDD";
-        unitConfig.RequiresMountsFor = [ backup.dir ];
-        path = with pkgs; [
-          coreutils
-          rsync
-        ];
-        serviceConfig.Type = "oneshot";
-        script = ''
-          # DynamicUser keeps the real data under /var/lib/private.
-          src=/var/lib/private/soft-serve
-          dest=${backup.dir}
-          today=$(date +%F)
-          mkdir -p "$dest"
+      systemd.services.git-server-backup =
+        let
+          backupScript = pkgs.writeShellApplication {
+            name = "git-server-backup";
+            runtimeInputs = [
+              pkgs.coreutils
+              pkgs.rsync
+              pkgs.sqlite
+            ];
+            text = ''
+              # DynamicUser keeps the real data under /var/lib/private.
+              src=/var/lib/private/soft-serve
+              dest=${lib.escapeShellArg backup.dir}
+              today=$(date +%F)
+              partial="$dest/$today.partial"
+              mkdir -p "$dest"
 
-          tmp=$(mktemp -d)
-          trap 'rm -rf "$tmp"' EXIT
-          # Consistent copy of the live DB rather than whatever rsync catches.
-          ${sqlite} "$src/soft-serve.db" ".backup '$tmp/soft-serve.db'"
+              tmp=$(mktemp -d)
+              trap 'rm -rf "$tmp" "$partial"' EXIT
+              # Consistent copy of the live DB rather than whatever rsync catches.
+              sqlite3 -cmd ".timeout 30000" "$src/soft-serve.db" ".backup '$tmp/soft-serve.db'"
 
-          link=()
-          if [ -d "$dest/latest" ]; then
-            link=(--link-dest="$dest/latest")
-          fi
-          rsync -a --delete "''${link[@]}" \
-            --exclude='soft-serve.db*' \
-            "$src/" "$dest/$today.partial/"
-          cp "$tmp/soft-serve.db" "$dest/$today.partial/"
-          rm -rf "''${dest:?}/$today"
-          mv "$dest/$today.partial" "$dest/$today"
-          ln -sfn "$today" "$dest/latest"
+              link=()
+              if [ -d "$dest/latest" ]; then
+                link=(--link-dest="$dest/latest")
+              fi
+              rsync -a --delete "''${link[@]}" \
+                --exclude='soft-serve.db*' \
+                "$src/" "$partial/"
+              cp "$tmp/soft-serve.db" "$partial/"
+              rm -rf "''${dest:?}/$today"
+              mv "$partial" "$dest/$today"
+              ln -sfn "$today" "$dest/latest"
 
-          # By name: rsync -a copies the source's mtimes onto the snapshot dirs.
-          cutoff=$(date -d "-${toString backup.keepDays} days" +%F)
-          for snap in "$dest"/????-??-??; do
-            if [ -d "$snap" ] && [[ "$(basename "$snap")" < "$cutoff" ]]; then
-              rm -rf "$snap"
-            fi
-          done
-        '';
-      };
+              # By name: rsync -a copies the source's mtimes onto the snapshot dirs.
+              cutoff=$(date -d "-${toString backup.keepDays} days" +%F)
+              for snap in "$dest"/????-??-??; do
+                if [ -d "$snap" ] && [[ "$(basename "$snap")" < "$cutoff" ]]; then
+                  rm -rf "$snap"
+                fi
+              done
+            '';
+          };
+        in
+        {
+          description = "Snapshot the git server to the HDD";
+          unitConfig.RequiresMountsFor = [ backup.dir ];
+          serviceConfig = {
+            Type = "oneshot";
+            ExecStart = lib.getExe backupScript;
+          };
+        };
 
       systemd.timers.git-server-backup = {
         wantedBy = [ "timers.target" ];

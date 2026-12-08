@@ -29,15 +29,22 @@ def model_args(agent):
 
 
 def claude_session(agent, phase, prompt, cwd, out, schema, write, protect):
-    """Claude Code in print mode; `phases` holds each phase's arguments. Its
-    settings already let a writing phase write where `write` points."""
+    """Claude Code in print mode; `phases` holds each phase's arguments."""
     args = list(agent["phases"][phase])
     # Claude Code protects .git/config and .git/hooks itself, but not a
-    # clone that is laid out differently.
+    # clone that is laid out differently. Its file tools run outside Seatbelt,
+    # so protected paths go into both sandbox denyWrite and permissions.deny.
     i = args.index("--settings") + 1
     settings = json.loads(Path(args[i]).read_text())
     fs = settings.setdefault("sandbox", {}).setdefault("filesystem", {})
+    if fs.get("allowWrite"):
+        fs["allowWrite"] = [*fs["allowWrite"], str(cwd), *write]
     fs["denyWrite"] = [*fs.get("denyWrite", []), *protect]
+    perms = settings.setdefault("permissions", {})
+    deny = list(perms.get("deny", []))
+    for p in protect:
+        deny.extend([f"Edit(/{p})", f"Edit(/{p}/**)", f"Write(/{p})", f"Write(/{p}/**)"])
+    perms["deny"] = deny
     args[i] = str(out / f"{phase}-settings.json")
     Path(args[i]).write_text(json.dumps(settings))
     cmd = [

@@ -12,8 +12,8 @@ on:
       - "**.md"
   workflow_call:
     inputs:
-      patch:
-        description: Candidate update to check, as a git diff (see setup-nix).
+      patch-artifact:
+        description: Artifact holding the candidate update patch (see setup-nix).
         type: string
         default: ""
     outputs:
@@ -35,10 +35,12 @@ jobs:
       warnings: ${{ steps.eval.outputs.warnings }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/setup-nix
         with:
-          patch: ${{ inputs.patch }}
+          patch-artifact: ${{ inputs.patch-artifact }}
 
       - name: Flake check
         run: nix flake check

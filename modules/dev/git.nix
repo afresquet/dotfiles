@@ -1,4 +1,7 @@
-{ self, ... }:
+{ self, config, ... }:
+let
+  inherit (config) meta;
+in
 {
   flake.modules.homeManager.git =
     { lib, config, ... }:
@@ -9,7 +12,7 @@
         enable = true;
         settings = {
           user = {
-            name = config.home.username;
+            name = meta.user.name;
             email = "29437693+afresquet@users.noreply.github.com";
           };
           init.defaultBranch = "master";

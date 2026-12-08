@@ -11,7 +11,20 @@ in
       settings = {
         PasswordAuthentication = false;
         KbdInteractiveAuthentication = false;
+        PermitRootLogin = "no";
       };
+    };
+  };
+
+  flake.modules.darwin.ssh = _: {
+    services.openssh = {
+      enable = true;
+      # Match NixOS: keys only, no password/PAM fallback or root login.
+      extraConfig = ''
+        PasswordAuthentication no
+        KbdInteractiveAuthentication no
+        PermitRootLogin no
+      '';
     };
   };
 

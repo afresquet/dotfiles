@@ -10,21 +10,26 @@ HOLD_MS=${HOLD_MS:-3000}
 pidfile=/data/local/tmp/backkill.pid
 if [ -f "$pidfile" ]; then
   old=$(cat "$pidfile")
-  kill -- "-$old" 2>/dev/null || kill "$old" 2>/dev/null
+  # /data/local/tmp persists across reboots; verify the PID still belongs to backkill.sh.
+  if [ -n "$old" ] && [ "$old" != "$$" ] && grep -q "backkill.sh" "/proc/$old/cmdline" 2>/dev/null; then
+    kill -- "-$old" 2>/dev/null || kill "$old" 2>/dev/null
+  fi
 fi
 echo $$ >"$pidfile"
 
-# Each press records its time; a pending kill only fires if that press is still
+# Each press records its id; a pending kill only fires if that press is still
 # the latest one and hasn't been released. (Killing the pending job instead
 # takes the whole watcher down in mksh.)
 press=/data/local/tmp/backkill.press
+n=0
 # Every input device rather than the remote's node: the remote's event number
 # changes when it reconnects after the Fire TV sleeps, and getevent with no
 # device picks up new ones.
 getevent -l | while read -r line; do
   case $line in
     *KEY_BACK*DOWN*)
-      id=$(date +%s%N)
+      n=$((n + 1))
+      id="$$-$n"
       echo "$id" >"$press"
       (
         sleep "$((HOLD_MS / 1000)).$((HOLD_MS % 1000 / 100))"

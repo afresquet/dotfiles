@@ -14,8 +14,10 @@ in
 
       services.tailscale = {
         enable = true;
+        openFirewall = true;
         authKeyFile = config.age.secrets.tailscale-auth.path;
         extraUpFlags = upFlags;
+        extraSetFlags = upFlags;
       };
     };
 

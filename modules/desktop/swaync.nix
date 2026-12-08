@@ -24,7 +24,7 @@
           }
         );
       buttons = {
-        on = "[ \"$SWAYNC_TOGGLE_STATE\" = true ]";
+        on = "[ \"\${SWAYNC_TOGGLE_STATE:-}\" = true ]";
         toggle = name: label: command: update: {
           inherit label;
           type = "toggle";
@@ -107,11 +107,12 @@
                     )
                     (toggle "bluetooth" "󰂯"
                       "if ${on}; then ${bluetoothctl} power on; else ${bluetoothctl} power off; fi"
-                      "${bluetoothctl} show | grep -q 'Powered: yes' && echo true || echo false"
+                      # Capture output first: `grep -q` closing stdin early triggers SIGPIPE under pipefail.
+                      ''out=$(${bluetoothctl} show 2>/dev/null || true); ${lib.getExe pkgs.gnugrep} -q 'Powered: yes' <<<"$out" && echo true || echo false''
                     )
                   ])
                   (lib.mkAfter [
-                    (button "lock" "󰌾" "loginctl lock-session")
+                    (button "lock" "󰌾" "${lib.getExe' pkgs.systemd "loginctl"} lock-session")
                     (button "power" "󰐥" (lib.getExe config.wlogout.launcher))
                   ])
                 ];

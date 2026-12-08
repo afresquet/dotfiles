@@ -173,22 +173,37 @@ in
       # Translate the agenix-stored Pi-hole 6 admin password
       # (FTLCONF_webserver_api_password=…) into the PIHOLE_PASSWORD env var the
       # eko/pihole-exporter binary expects. Keeps us from re-keying secrets.
-      systemd.services.pihole-exporter-env = {
-        description = "Translate Pi-hole web password into PIHOLE_PASSWORD env";
-        wantedBy = [ "prometheus-pihole-exporter.service" ];
-        before = [ "prometheus-pihole-exporter.service" ];
-        serviceConfig = {
-          Type = "oneshot";
-          RemainAfterExit = true;
+      systemd.services.pihole-exporter-env =
+        let
+          renderEnv = pkgs.writeShellApplication {
+            name = "pihole-exporter-env";
+            runtimeInputs = [
+              pkgs.coreutils
+              pkgs.gnused
+            ];
+            text = ''
+              install -d -m 0700 /run/pihole-exporter
+              pw=$(sed -n 's/^FTLCONF_webserver_api_password=//p' ${lib.escapeShellArg config.age.secrets.pihole-webpassword.path} | head -n1)
+              if [ -z "$pw" ]; then
+                echo "FTLCONF_webserver_api_password not found in pihole-webpassword secret" >&2
+                exit 1
+              fi
+              umask 077
+              tmp=/run/pihole-exporter/env.tmp
+              printf 'PIHOLE_PASSWORD=%s\n' "$pw" > "$tmp"
+              mv -f "$tmp" /run/pihole-exporter/env
+            '';
+          };
+        in
+        {
+          description = "Translate Pi-hole web password into PIHOLE_PASSWORD env";
+          requiredBy = [ "prometheus-pihole-exporter.service" ];
+          before = [ "prometheus-pihole-exporter.service" ];
+          serviceConfig = {
+            Type = "oneshot";
+            ExecStart = lib.getExe renderEnv;
+          };
         };
-        script = ''
-          install -d -m 0755 /run/pihole-exporter
-          # shellcheck disable=SC1090
-          set -a; . ${config.age.secrets.pihole-webpassword.path}; set +a
-          umask 077
-          echo "PIHOLE_PASSWORD=$FTLCONF_webserver_api_password" > /run/pihole-exporter/env
-        '';
-      };
 
       systemd.services.prometheus-pihole-exporter.serviceConfig.EnvironmentFile =
         "/run/pihole-exporter/env";

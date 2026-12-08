@@ -15,6 +15,8 @@
 
       users.users.jellyfin.extraGroups = [ "media" ];
 
+      systemd.services.jellyfin.unitConfig.RequiresMountsFor = [ "/mnt/hdd" ];
+
       services.jellyfin = {
         enable = true;
         openFirewall = true;

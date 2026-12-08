@@ -127,7 +127,7 @@
           volumes = [
             "${dataDir}:/config"
             "/etc/localtime:/etc/localtime:ro"
-            "/run/dbus:/run/dbus"
+            "/run/dbus:/run/dbus:ro"
           ];
           environment.TZ = config.time.timeZone;
           extraOptions = [
@@ -146,48 +146,63 @@
         # treat it as a normal custom_component.
         systemd.services.home-assistant-hacs-install = lib.mkIf cfg.hacs.enable {
           description = "Install HACS into Home Assistant config dir";
-          wantedBy = [ "podman-home-assistant.service" ];
+          requiredBy = [ "podman-home-assistant.service" ];
           before = [ "podman-home-assistant.service" ];
           serviceConfig = {
             Type = "oneshot";
             RemainAfterExit = true;
+            ExecStart = lib.getExe (
+              pkgs.writeShellApplication {
+                name = "home-assistant-hacs-install";
+                runtimeInputs = [ pkgs.coreutils ];
+                text = ''
+                  install -d -m 0755 ${dataDir}/custom_components
+                  rm -rf ${dataDir}/custom_components/hacs
+                  cp -r ${hacsSrc} ${dataDir}/custom_components/hacs
+                  chmod -R u+w ${dataDir}/custom_components/hacs
+                '';
+              }
+            );
           };
-          script = ''
-            install -d -m 0755 ${dataDir}/custom_components
-            rm -rf ${dataDir}/custom_components/hacs
-            cp -r ${hacsSrc} ${dataDir}/custom_components/hacs
-            chmod -R u+w ${dataDir}/custom_components/hacs
-          '';
         };
 
         systemd.services.home-assistant-packages = lib.mkIf (cfg.packages != { }) {
           description = "Install Nix-managed Home Assistant packages";
-          wantedBy = [ "podman-home-assistant.service" ];
+          requiredBy = [ "podman-home-assistant.service" ];
           before = [ "podman-home-assistant.service" ];
           serviceConfig = {
             Type = "oneshot";
             RemainAfterExit = true;
-          };
-          script = ''
-            rm -rf ${dataDir}/packages
-            install -d -m 0755 ${dataDir}/packages
-            cp -L ${packagesDir}/*.yaml ${dataDir}/packages/
-            chmod 0644 ${dataDir}/packages/*.yaml
+            ExecStart = lib.getExe (
+              pkgs.writeShellApplication {
+                name = "home-assistant-packages";
+                runtimeInputs = [
+                  pkgs.coreutils
+                  pkgs.gnugrep
+                ];
+                text = ''
+                  rm -rf ${dataDir}/packages
+                  install -d -m 0755 ${dataDir}/packages
+                  cp -L ${packagesDir}/*.yaml ${dataDir}/packages/
+                  chmod 0644 ${dataDir}/packages/*.yaml
 
-            config=${dataDir}/configuration.yaml
-            # Same idempotent-append approach as the prometheus include below,
-            # seeding default_config on a fresh install. Bail out loudly if a
-            # `homeassistant:` block was added by hand, rather than writing a
-            # duplicate key HA would refuse to parse.
-            [ -f "$config" ] || printf 'default_config:\n' > "$config"
-            if ! ${lib.getExe pkgs.gnugrep} -Eq '^homeassistant:' "$config"; then
-              printf '\n# Managed by the dotfiles flake (the home-assistant aspect).\nhomeassistant:\n  packages: !include_dir_named packages\n' \
-                >> "$config"
-            elif ! ${lib.getExe pkgs.gnugrep} -Eq '^\s+packages: !include_dir_named packages' "$config"; then
-              echo "configuration.yaml has a homeassistant: block without the packages include" >&2
-              exit 1
-            fi
-          '';
+                  config=${dataDir}/configuration.yaml
+                  # Same idempotent-append approach as the prometheus include below,
+                  # seeding default_config on a fresh install. Bail out loudly if a
+                  # `homeassistant:` block was added by hand, rather than writing a
+                  # duplicate key HA would refuse to parse.
+                  [ -f "$config" ] || printf 'default_config:\n' > "$config"
+                  if ! grep -Eq '^homeassistant:' "$config"; then
+                    printf '\n# Managed by the dotfiles flake (the home-assistant aspect).\nhomeassistant:\n  packages: !include_dir_named packages\n' \
+                      >> "$config"
+                  elif ! grep -Eq '^\s+packages: !include_dir_named packages' "$config"; then
+                    echo "configuration.yaml has a homeassistant: block without the packages include" >&2
+                    exit 1
+                  fi
+                '';
+              }
+            );
+          };
         };
 
         # ─── Monitoring ───
@@ -198,37 +213,46 @@
         # idempotently appended on first run.
         systemd.services.home-assistant-prometheus-config = {
           description = "Install Prometheus integration config for HA";
-          wantedBy = [ "podman-home-assistant.service" ];
+          requiredBy = [ "podman-home-assistant.service" ];
           before = [ "podman-home-assistant.service" ];
           # Both edit configuration.yaml.
           after = [ "home-assistant-packages.service" ];
           serviceConfig = {
             Type = "oneshot";
             RemainAfterExit = true;
+            ExecStart = lib.getExe (
+              pkgs.writeShellApplication {
+                name = "home-assistant-prometheus-config";
+                runtimeInputs = [
+                  pkgs.coreutils
+                  pkgs.gnugrep
+                ];
+                text = ''
+                  install -m 0644 ${prometheusYaml} ${dataDir}/prometheus.yaml
+
+                  config=${dataDir}/configuration.yaml
+
+                  # Fresh install: HA hasn't booted yet, so configuration.yaml doesn't
+                  # exist. Seed it with default_config (what HA itself writes on first
+                  # run) plus our include, so the integration is wired from boot one.
+                  if [ ! -f "$config" ]; then
+                    printf 'default_config:\n\n# Managed by the dotfiles flake (the home-assistant aspect).\nprometheus: !include prometheus.yaml\n' \
+                      > "$config"
+                    exit 0
+                  fi
+
+                  # Existing install: only append if there's no `prometheus:` top-level
+                  # key already (in any form). Matching on `^prometheus:` catches both
+                  # `prometheus: !include …` and inline `prometheus:` blocks, avoiding
+                  # the duplicate-key parse error HA would otherwise hit.
+                  if ! grep -Eq '^prometheus:' "$config"; then
+                    printf '\n# Managed by the dotfiles flake (the home-assistant aspect).\nprometheus: !include prometheus.yaml\n' \
+                      >> "$config"
+                  fi
+                '';
+              }
+            );
           };
-          script = ''
-            install -m 0644 ${prometheusYaml} ${dataDir}/prometheus.yaml
-
-            config=${dataDir}/configuration.yaml
-
-            # Fresh install: HA hasn't booted yet, so configuration.yaml doesn't
-            # exist. Seed it with default_config (what HA itself writes on first
-            # run) plus our include, so the integration is wired from boot one.
-            if [ ! -f "$config" ]; then
-              printf 'default_config:\n\n# Managed by the dotfiles flake (the home-assistant aspect).\nprometheus: !include prometheus.yaml\n' \
-                > "$config"
-              exit 0
-            fi
-
-            # Existing install: only append if there's no `prometheus:` top-level
-            # key already (in any form). Matching on `^prometheus:` catches both
-            # `prometheus: !include …` and inline `prometheus:` blocks, avoiding
-            # the duplicate-key parse error HA would otherwise hit.
-            if ! ${lib.getExe pkgs.gnugrep} -Eq '^prometheus:' "$config"; then
-              printf '\n# Managed by the dotfiles flake (the home-assistant aspect).\nprometheus: !include prometheus.yaml\n' \
-                >> "$config"
-            fi
-          '';
         };
 
         # Container needs to restart when our integration config changes.

@@ -34,6 +34,12 @@ in
           boot.initrd.kernelModules = [ "amdgpu" ];
           services.xserver.videoDrivers = [ "amdgpu" ];
 
+          # Data SSD: don't drop into emergency mode if it's disconnected or fails.
+          fileSystems."/mnt/ssd".options = [
+            "noatime"
+            "nofail"
+          ];
+
           networking.interfaces.enp9s0.wakeOnLan.enable = true;
 
           security.polkit.extraConfig = ''

@@ -44,11 +44,13 @@ case "${1:-}" in
       echo "Telegram secrets not set, skipping"
       exit 0
     fi
-    # Telegram caps a message at 4096 characters.
+    # Telegram caps a message at 4096 characters. Pass the token URL on stdin
+    # so it never appears in ps/argv.
     text=$2
-    curl -fsS "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+    curl -fsS --max-time 15 -K - \
+      \
       --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
-      --data-urlencode "text=${text:0:4000}" \
+      --data-urlencode "text=${text:0:4000}" <<<"url = \"https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage\"" \
       >/dev/null || echo "::warning::Telegram notification failed"
     ;;
   *)

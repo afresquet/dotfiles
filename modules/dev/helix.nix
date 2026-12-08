@@ -62,9 +62,9 @@ in
         nativeBuildInputs = [ pkgs.makeWrapper ];
         paths = [ pkgs.helix ];
         postBuild = ''
-          wrapProgram $out/bin/hx --add-flags "--config '${
-            (pkgs.formats.toml { }).generate "helix-config" settings
-          }'"
+          wrapProgram $out/bin/hx \
+            --add-flags --config \
+            --add-flags "${(pkgs.formats.toml { }).generate "helix-config" settings}"
         '';
         meta.mainProgram = "hx";
       };
@@ -125,7 +125,7 @@ in
                 command = "prettier";
                 args = [
                   "--parser"
-                  "typescript"
+                  "babel"
                 ];
               };
               auto-format = true;

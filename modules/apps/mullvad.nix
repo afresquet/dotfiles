@@ -1,9 +1,6 @@
 {
-  flake.modules.nixos.mullvad =
-    { pkgs, ... }:
-    {
-      environment.systemPackages = [ pkgs.mullvad-vpn ];
-
-      services.mullvad-vpn.enable = true;
-    };
+  flake.modules.nixos.mullvad.services.mullvad-vpn = {
+    enable = true;
+    gui.enable = true;
+  };
 }

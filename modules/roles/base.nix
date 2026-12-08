@@ -12,9 +12,12 @@ in
       primary-user
       auto-upgrade
       cachix
+      nh
       nix-settings
       avahi
       bluetooth
+      locale
+      network
       nushell
       rex
       ssh

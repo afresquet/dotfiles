@@ -31,8 +31,17 @@ in
       applyPasswordScript = pkgs.writeShellApplication {
         name = "qbittorrent-apply-password";
         text = ''
-          read -r HASH < "${config.age.secrets.qbittorrent-webuipw.path}"
-          ${lib.getExe pkgs.gnused} -i "s|PBKDF2_PLACEHOLDER|$HASH|" "${configFile}"
+          HASH=$(< "${config.age.secrets.qbittorrent-webuipw.path}")
+          HASH=''${HASH//$'\r'/}
+          HASH=''${HASH//$'\n'/}
+          if [ -z "$HASH" ]; then
+            echo "qbittorrent-webuipw secret is empty" >&2
+            exit 1
+          fi
+          escaped=''${HASH//\\/\\\\}
+          escaped=''${escaped//&/\\&}
+          escaped=''${escaped//|/\\|}
+          ${lib.getExe pkgs.gnused} -i "s|PBKDF2_PLACEHOLDER|$escaped|" "${configFile}"
         '';
       };
 
@@ -43,28 +52,26 @@ in
       applyInterfaceAddressScript = pkgs.writeShellApplication {
         name = "qbittorrent-apply-interface-address";
         text = ''
-          IP=$(${lib.getExe' pkgs.iproute2 "ip"} -j -4 addr show wg0 | ${lib.getExe pkgs.jq} -r '.[0].addr_info[0].local')
+          IP=$(${lib.getExe' pkgs.iproute2 "ip"} -j -4 addr show wg0 | ${lib.getExe pkgs.jq} -er '.[0].addr_info[0].local // empty')
           ${lib.getExe pkgs.gnused} -i "s|WG_INTERFACE_ADDRESS_PLACEHOLDER|$IP|" "${configFile}"
         '';
       };
 
-      # Bridge subnet derived from vpn-confinement's bridgeAddress (default
-      # 192.168.15.5/24). Tracks any future override instead of hardcoding the
-      # default the upstream module ships with.
-      bridgeSubnet =
-        let
-          parts = lib.splitString "." config.vpnNamespaces.${namespace}.bridgeAddress;
-        in
-        "${lib.concatStringsSep "." (lib.take 3 parts)}.0/24";
+      # Only the host-side bridge IP (used by the host's Prometheus exporter and
+      # *arr apps), not the whole /24 that confined containers also share.
+      bridgeHost = "${config.vpnNamespaces.${namespace}.bridgeAddress}/32";
     in
     {
       imports = [
         inputs.agenix.nixosModules.default
         self.modules.nixos.vpn
+        self.modules.nixos.media-group
         self.modules.nixos.caddy
         self.modules.nixos.dashboard
         self.modules.nixos.monitoring-options
       ];
+
+      users.users.qbittorrent.extraGroups = [ "media" ];
 
       age.secrets.qbittorrent-webuipw = {
         file = ../../secrets/qbittorrent-webuipw.age;
@@ -77,6 +84,7 @@ in
       ];
 
       systemd.services.qbittorrent = {
+        unitConfig.RequiresMountsFor = [ "/mnt/hdd" ];
         serviceConfig = {
           ExecStartPre = lib.mkAfter [
             (lib.getExe applyPasswordScript)
@@ -106,11 +114,11 @@ in
             "Downloads\\SavePath" = "${downloadsDir}/";
             "WebUI\\Username" = "admin";
             "WebUI\\Password_PBKDF2" = ''"@ByteArray(PBKDF2_PLACEHOLDER)"'';
-            # Skip auth for the wg bridge subnet so the prometheus exporter
+            # Skip auth for the host-side wg bridge IP so the prometheus exporter
             # (running on the host) can scrape without credentials. The bridge
-            # is internal-only — nothing on the LAN can reach this subnet.
+            # is internal-only — nothing on the LAN can reach it.
             "WebUI\\AuthSubnetWhitelistEnabled" = true;
-            "WebUI\\AuthSubnetWhitelist" = bridgeSubnet;
+            "WebUI\\AuthSubnetWhitelist" = bridgeHost;
             # Caddy dials from the bridge address too, which would let everyone
             # it proxies for skip the login. As a trusted proxy its requests
             # are judged by the client address it forwards instead.

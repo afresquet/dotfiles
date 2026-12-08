@@ -16,7 +16,7 @@
       # umask 077 covers the directory and every file written below.
       cacheSetup = ''
         umask 077
-        CACHE_DIR="''${XDG_RUNTIME_DIR:-''${TMPDIR:-/tmp}}/claude-usage"
+        CACHE_DIR="''${XDG_RUNTIME_DIR:-''${TMPDIR:-/tmp}}/claude-usage-$(id -u)"
         mkdir -p "$CACHE_DIR"
         CACHE_FILE="$CACHE_DIR/usage"
       '';
@@ -64,10 +64,11 @@
             exit 0
           fi
 
-          usage_json=$(curl -s -m 3 \
+          # Pass the bearer token via stdin so it isn't visible in ps/argv.
+          usage_json=$(curl -s -m 3 -K - \
+            <<<"header = \"authorization: Bearer $token\"" \
             -H "accept: application/json" \
             -H "anthropic-beta: oauth-2025-04-20" \
-            -H "authorization: Bearer $token" \
             -H "user-agent: claude-code/2.1.11" \
             "https://api.anthropic.com/oauth/usage" 2>/dev/null || true)
 
@@ -104,7 +105,10 @@
           model=$(jq -r '.model.display_name // ""' <<<"$input")
 
           dir=$(jq -r '.workspace.current_dir // .cwd // ""' <<<"$input")
-          dir_name=$(basename "$dir")
+          dir_name=""
+          if [ -n "$dir" ]; then
+            dir_name=$(basename -- "$dir")
+          fi
 
           branch=""
           if [ -n "$dir" ] && git -C "$dir" rev-parse --git-dir >/dev/null 2>&1; then
@@ -353,6 +357,7 @@
         session =
           {
             name,
+            home,
             denied,
             writable,
             unixSockets,
@@ -361,7 +366,12 @@
           }:
           let
             settings =
-              phase: autoAllowBash:
+              {
+                phase,
+                write,
+                network,
+                autoAllowBash,
+              }:
               pkgs.writeText "${name}-${phase}.json" (
                 builtins.toJSON {
                   sandbox = {
@@ -370,11 +380,11 @@
                     autoAllowBashIfSandboxed = autoAllowBash;
                     allowUnsandboxedCommands = false;
                     network = {
-                      inherit allowedDomains;
-                      allowUnixSockets = unixSockets;
+                      allowedDomains = lib.optionals network allowedDomains;
+                      allowUnixSockets = lib.optionals network unixSockets;
                     };
                     filesystem = {
-                      allowWrite = writable;
+                      allowWrite = write;
                       denyRead = denied;
                     };
                     credentials.envVars = [
@@ -389,11 +399,20 @@
                     commit = "";
                     pr = "";
                   };
-                  # The Read and Edit tools aren't sandboxed; these keep them out too.
-                  permissions.deny = lib.concatMap (p: [
-                    "Read(/${p}/**)"
-                    "Edit(/${p}/**)"
-                  ]) denied;
+                  # Claude's file tools aren't Seatbelt-sandboxed; keep them out
+                  # of denied paths and the daemon's own gitconfig.
+                  permissions.deny =
+                    lib.concatMap (p: [
+                      "Read(/${p}/**)"
+                      "Edit(/${p}/**)"
+                      "Write(/${p}/**)"
+                      "Glob(/${p}/**)"
+                      "Grep(/${p}/**)"
+                    ]) denied
+                    ++ [
+                      "Edit(/${home}/.gitconfig)"
+                      "Write(/${home}/.gitconfig)"
+                    ];
                 }
               );
           in
@@ -402,13 +421,16 @@
               # In print mode anything not allowed is denied rather than asked.
               read = [
                 "--settings"
-                "${settings "coordinator" false}"
+                "${settings {
+                  phase = "read";
+                  write = [ ];
+                  network = false;
+                  autoAllowBash = false;
+                }}"
                 "--allowedTools"
                 "Read"
                 "Glob"
                 "Grep"
-                "WebFetch"
-                "WebSearch"
                 "Bash(git log*)"
                 "Bash(git show*)"
                 "Bash(git diff*)"
@@ -421,7 +443,12 @@
               # Anything the sandbox allows.
               write = [
                 "--settings"
-                "${settings "implementer" true}"
+                "${settings {
+                  phase = "write";
+                  write = writable;
+                  network = true;
+                  autoAllowBash = true;
+                }}"
                 "--permission-mode"
                 "acceptEdits"
                 "--allowedTools"

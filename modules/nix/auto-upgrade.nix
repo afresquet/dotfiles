@@ -11,14 +11,7 @@ let
 
   # What the nixos and darwin modules share.
   etcLock = "dotfiles-lock";
-  system =
-    { lib, ... }:
-    {
-      # Set by the auto-upgrade-telegram aspect.
-      options.autoUpgrade.telegram = lib.mkEnableOption "Telegram messages when the upgrade starts and finishes, through this machine's agentTelegram bot";
-
-      config.environment.etc.${etcLock}.text = lockHash;
-    };
+  system.environment.etc.${etcLock}.text = lockHash;
 in
 {
   flake.modules.nixos.auto-upgrade =
@@ -105,37 +98,24 @@ in
 
           # The "-" prefix in `notify`: a failed notification must never block
           # or fail the upgrade.
-          (lib.mkIf (cfg.notify || cfg.telegram) {
+          (lib.mkIf cfg.notify {
             serviceConfig = {
               ExecStartPre = notify "start";
               ExecStopPost = notify "stop";
             };
-          })
-          # nixos-upgrade runs as root, so upgrade-notify hands the desktop
-          # notification to this user's session bus.
-          (lib.mkIf cfg.notify {
+            # nixos-upgrade runs as root, so upgrade-notify hands the desktop
+            # notification to this user's session bus.
             environment = {
               NOTIFY_DESKTOP = "1";
               NOTIFY_USER = config.system.primaryUser;
             };
-          })
-          (lib.mkIf cfg.telegram {
-            environment.TELEGRAM_ENV_FILE = config.age.secrets.agent-telegram.path;
           })
         ];
       };
     };
 
   flake.modules.darwin.auto-upgrade =
-    {
-      lib,
-      config,
-      pkgs,
-      ...
-    }:
-    let
-      cfg = config.autoUpgrade;
-    in
+    { config, pkgs, ... }:
     {
       imports = [ system ];
 
@@ -148,7 +128,6 @@ in
       # mid-switch. With no store paths in it, the plist stays the same.
       environment.systemPackages = [
         pkgs.upgrade-pending
-        pkgs.upgrade-notify
       ];
 
       launchd.daemons.auto-upgrade.serviceConfig = {
@@ -165,22 +144,11 @@ in
             bin=/run/current-system/sw/bin
             # 1 is "nothing new"; anything else is a broken gate, so fail.
             "$bin/upgrade-pending" "$1" /etc/${etcLock} || { rc=$?; [ "$rc" -eq 1 ] && exit 0; exit "$rc"; }
-            # Notifications never fail the upgrade; launchd has no
-            # ExecStopPost, so the result is passed the way systemd would.
-            notify() { "$bin/upgrade-notify" "$1" "System upgrade" /var/log/auto-upgrade.log Applied || true; }
-            notify start
-            "$bin/darwin-rebuild" switch --refresh --flake "$0" && rc=0 || rc=$?
-            if [ "$rc" -eq 0 ]; then SERVICE_RESULT=success; else SERVICE_RESULT=exit-code; fi
-            export SERVICE_RESULT
-            notify stop
-            exit "$rc"
+            exec "$bin/darwin-rebuild" switch --refresh --flake "$0"
           ''
           "${repo}#${config.networking.hostName}"
           repo
         ];
-        EnvironmentVariables = lib.mkIf cfg.telegram {
-          TELEGRAM_ENV_FILE = config.age.secrets.agent-telegram.path;
-        };
         # Every four hours, gated by upgrade-pending like the NixOS hosts: a
         # flake.lock the flake-update workflow commits late, or after a failed
         # run is fixed and rerun, deploys within hours instead of a week later.
@@ -227,25 +195,9 @@ in
         + lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
           ${checkCommand} || { rc=$?; [ "$rc" -eq 1 ] && exit 0; exit "$rc"; }
         ''
-        + (
-          if pkgs.stdenv.hostPlatform.isDarwin then
-            # launchd has no ExecStartPre/ExecStopPost, so notify around the
-            # switch here, passing the result the way systemd would.
-            ''
-              ${lib.optionalString cfg.telegram "export TELEGRAM_ENV_FILE=${lib.escapeShellArg config.agentTelegram.envFile}"}
-              ${notify "start"} || true
-              rc=0
-              ${switch} || rc=$?
-              if [ "$rc" -eq 0 ]; then SERVICE_RESULT=success; else SERVICE_RESULT=exit-code; fi
-              export SERVICE_RESULT
-              ${notify "stop"} || true
-              exit "$rc"
-            ''
-          else
-            ''
-              exec ${switch}
-            ''
-        );
+        + ''
+          exec ${switch}
+        '';
       };
 
       switch = "${lib.getExe config.programs.home-manager.package} switch --refresh --flake ${lib.escapeShellArg "${repo}#${name}"}";
@@ -256,12 +208,7 @@ in
           lib.escapeShellArgs [
             phase
             "Home Manager upgrade"
-            (
-              if pkgs.stdenv.hostPlatform.isDarwin then
-                "${config.home.homeDirectory}/Library/Logs/home-manager-auto-upgrade.log"
-              else
-                "journalctl --user -u home-manager-auto-upgrade"
-            )
+            "journalctl --user -u home-manager-auto-upgrade"
           ]
         }";
     in
@@ -270,15 +217,11 @@ in
         # The linux-desktop aspect turns them on.
         notify = lib.mkEnableOption "desktop notifications when the switch starts and finishes";
 
-        # Set by the auto-upgrade-telegram aspect.
-        telegram = lib.mkEnableOption "Telegram messages when the switch starts and finishes, through this machine's agentTelegram bot";
-
         configuration = lib.mkOption {
           type = lib.types.str;
           example = "pi@Home-Server";
           description = "This configuration's name in the flake's homeConfigurations, which the timer switches to.";
         };
-
       };
 
       config = lib.mkMerge [
@@ -309,12 +252,10 @@ in
               # ExecStartPre, so a no-op check sends no notification.
               ExecCondition = checkCommand;
               ExecStart = lib.getExe upgradeScript;
-              Environment =
-                lib.optional cfg.notify "NOTIFY_DESKTOP=1"
-                ++ lib.optional cfg.telegram "TELEGRAM_ENV_FILE=${config.agentTelegram.envFile}";
+              Environment = lib.optional cfg.notify "NOTIFY_DESKTOP=1";
             }
             # "-": a failed notification must never block or fail the upgrade.
-            // lib.optionalAttrs (cfg.notify || cfg.telegram) {
+            // lib.optionalAttrs cfg.notify {
               ExecStartPre = "-${notify "start"}";
               ExecStopPost = "-${notify "stop"}";
             };

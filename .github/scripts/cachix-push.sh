@@ -43,9 +43,14 @@ closure=$(nix path-info --stdin --recursive --size <<<"$paths" | awk '{ print $1
 missing=$(cut -d' ' -f1 <<<"$closure")
 for url in "${substituters[@]}"; do
   [ "$url" = "https://$cache.cachix.org" ] && continue
+  [ -z "$missing" ] && break
   before=$(grep -c . <<<"$missing" || true)
-  missing=$(xargs -r nix-store --store "$url" --check-validity --print-invalid <<<"$missing")
-  echo "$url: $((before - $(grep -c . <<<"$missing" || true))) paths"
+  if next=$(xargs -r nix-store --store "$url" --check-validity --print-invalid <<<"$missing"); then
+    missing=$next
+    echo "$url: $((before - $(grep -c . <<<"$missing" || true))) paths"
+  else
+    echo "::warning::Couldn't query $url, keeping remaining paths to push" >&2
+  fi
 done
 
 awk '

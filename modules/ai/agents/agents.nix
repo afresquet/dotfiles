@@ -95,7 +95,7 @@
             dir=${lib.escapeShellArg workingDirectory}
             mkdir -p "$dir"
             cd "$dir"
-            exec ${lib.getExe bridge} ${name} ${lib.getExe package}
+            exec ${lib.getExe bridge} ${lib.escapeShellArg name} ${lib.getExe package}
           '';
         };
     };

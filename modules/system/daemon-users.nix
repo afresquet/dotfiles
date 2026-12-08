@@ -15,7 +15,7 @@
           lib.types.submodule {
             options = {
               uid = lib.mkOption {
-                type = lib.types.int;
+                type = lib.types.ints.between 1 499;
                 description = ''
                   uid and gid of the daemon's user and group. Below 500 so macOS
                   keeps it off the login window, like its own daemon accounts.
@@ -42,44 +42,76 @@
         default = { };
       };
 
-      config = {
-        users = {
-          knownUsers = lib.attrNames cfg;
-          knownGroups = lib.attrNames cfg;
-          users = lib.mapAttrs (name: d: {
-            inherit (d) uid home;
-            gid = d.uid;
-            description = name;
-            shell = "/usr/bin/false";
-            isHidden = true;
-          }) cfg;
-          groups = lib.mapAttrs (name: d: {
-            gid = d.uid;
-            description = name;
-          }) cfg;
-        };
+      config =
+        let
+          uids = lib.mapAttrsToList (_: d: d.uid) cfg;
+        in
+        {
+          assertions = [
+            {
+              assertion = lib.length uids == lib.length (lib.unique uids);
+              message = "daemonUsers: duplicate uids configured; each macOS daemon user needs a unique uid.";
+            }
+          ];
 
-        # Hooked into the wired-in `postActivation` slot because nix-darwin
-        # doesn't reliably run custom slots; it runs after the users slot, so the
-        # owners exist. Data written back when a daemon ran as root is handed
-        # over once, when a directory isn't the daemon's yet. BSD stat by
-        # path: GNU coreutils can come first on PATH, and its `-f` means
-        # something else.
-        system.activationScripts.postActivation.text = lib.mkAfter (
-          lib.concatStrings (
-            lib.mapAttrsToList (
-              name: d:
-              lib.concatMapStrings (dir: ''
-                install -d -m 0755 -o ${name} -g ${name} ${dir}
-                [ "$(/usr/bin/stat -f %u ${dir})" = ${toString d.uid} ] || chown -R ${name}:${name} ${dir}
-              '') d.dirs
-              + lib.concatMapStrings (log: ''
-                touch ${log}
-                chown ${name}:${name} ${log}
-              '') d.logs
-            ) cfg
-          )
-        );
-      };
+          users = {
+            knownUsers = lib.attrNames cfg;
+            knownGroups = lib.attrNames cfg;
+            users = lib.mapAttrs (name: d: {
+              inherit (d) uid home;
+              gid = d.uid;
+              description = name;
+              shell = "/usr/bin/false";
+              isHidden = true;
+            }) cfg;
+            groups = lib.mapAttrs (name: d: {
+              gid = d.uid;
+              description = name;
+            }) cfg;
+          };
+
+          # Hooked into the wired-in `postActivation` slot because nix-darwin
+          # doesn't reliably run custom slots; it runs after the users slot, so the
+          # owners exist. Data written back when a daemon ran as root is handed
+          # over once, when a directory isn't the daemon's yet. BSD stat by
+          # path: GNU coreutils can come first on PATH, and its `-f` means
+          # something else.
+          system.activationScripts.postActivation.text = lib.mkAfter (
+            lib.concatStrings (
+              lib.mapAttrsToList (
+                name: d:
+                let
+                  user = lib.escapeShellArg name;
+                  owner = lib.escapeShellArg "${name}:${name}";
+                in
+                lib.concatMapStrings (
+                  dir:
+                  let
+                    qdir = lib.escapeShellArg dir;
+                  in
+                  ''
+                    if [ ! -d ${qdir} ]; then
+                      install -d -m 0755 -o ${user} -g ${user} ${qdir}
+                    elif [ "$(/usr/bin/stat -f %u ${qdir})" != ${toString d.uid} ]; then
+                      chown -R ${owner} ${qdir}
+                    fi
+                  ''
+                ) d.dirs
+                + lib.concatMapStrings (
+                  log:
+                  let
+                    qlog = lib.escapeShellArg log;
+                    qparent = lib.escapeShellArg (builtins.dirOf log);
+                  in
+                  ''
+                    install -d -m 0755 ${qparent}
+                    touch ${qlog}
+                    chown ${owner} ${qlog}
+                  ''
+                ) d.logs
+              ) cfg
+            )
+          );
+        };
     };
 }

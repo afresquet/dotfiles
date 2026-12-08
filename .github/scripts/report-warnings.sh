@@ -24,8 +24,13 @@ fi
 
 hash=$(printf '%s' "$warnings" | sha256sum | cut -d' ' -f1)
 if [ -n "$n" ]; then
-  last=$(gh issue view "$n" --json body,comments --jq '([.body] + [.comments[].body]) | last' |
-    grep -oE 'warnings-hash: [0-9a-f]{64}' | cut -d' ' -f2 || true)
+  # Scan every github-actions-authored body/comment rather than just the last
+  # comment, so replies from humans or the GitHub agent don't break dedup.
+  last=$(gh issue view "$n" --json author,body,comments --jq '
+    ([if .author.login == "github-actions" then .body else empty end]
+      + [.comments[] | select(.author.login == "github-actions") | .body])
+    | map(capture("warnings-hash: (?<h>[0-9a-f]{64})").h // empty)
+    | last // ""' || true)
   if [ "$last" = "$hash" ]; then
     echo "Warnings unchanged since the last report on #$n"
     exit 0

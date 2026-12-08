@@ -31,6 +31,8 @@
               read -r w h < <(${size})
               x=$(( (w - (3 * 200 + 2 * 20)) / 2 ))
               y=$(( (h - (2 * 200 + 20)) / 2 ))
+              x=$(( x < 0 ? 0 : x ))
+              y=$(( y < 0 ? 0 : y ))
               exec ${lib.getExe wlogout} ${args} -L "$x" -R "$x" -T "$y" -B "$y" -n "$@"
             '';
       };
@@ -73,7 +75,8 @@
             }
             {
               label = "logout";
-              action = "loginctl kill-user $(whoami)";
+              # End only the graphical session, leaving lingering services (Rex) alive.
+              action = ''loginctl terminate-session "$XDG_SESSION_ID"'';
               text = "Logout";
               keybind = "e";
             }

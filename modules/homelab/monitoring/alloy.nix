@@ -63,7 +63,7 @@ in
 
         local.file_match "caddy" {
           path_targets = [{
-            __path__ = "/var/log/caddy/*.log",
+            __path__ = "${config.services.caddy.logDir}/*.log",
             job      = "caddy",
             host     = "${config.networking.hostName}",
           }]

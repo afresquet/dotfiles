@@ -1,4 +1,4 @@
-{ inputs, ... }:
+{ inputs, self, ... }:
 {
   flake.modules.homeManager.zen-browser =
     {
@@ -8,7 +8,10 @@
       ...
     }:
     {
-      imports = [ inputs.zen-browser.homeModules.beta ];
+      imports = [
+        inputs.zen-browser.homeModules.beta
+        self.modules.homeManager.stylix
+      ];
 
       programs.zen-browser = {
         enable = true;
@@ -20,11 +23,14 @@
       # Not `programs.zen-browser.setAsDefaultBrowser`: that goes through
       # xdg.mimeApps, which would make mimeapps.list a read-only link (and fail
       # activation over the existing file) and claims text/plain and JSON too.
+      # `xdg-mime` (unlike `xdg-settings`) works without XDG_CURRENT_DESKTOP,
+      # so activation succeeds over SSH and from the auto-upgrade timer.
       home.activation.defaultBrowser = lib.hm.dag.entryAfter [ "installPackages" "linkGeneration" ] ''
         run env -u BROWSER \
-          PATH=${config.home.profileDirectory}/bin:$PATH \
-          XDG_DATA_DIRS=${config.home.profileDirectory}/share \
-          ${lib.getExe' pkgs.xdg-utils "xdg-settings"} set default-web-browser zen-beta.desktop
+          PATH="${config.home.profileDirectory}/bin:$PATH" \
+          XDG_DATA_DIRS="${config.home.profileDirectory}/share''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}" \
+          ${lib.getExe' pkgs.xdg-utils "xdg-mime"} default zen-beta.desktop \
+            x-scheme-handler/http x-scheme-handler/https text/html
       '';
     };
 }

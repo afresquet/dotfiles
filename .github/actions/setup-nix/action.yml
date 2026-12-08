@@ -2,8 +2,8 @@ name: Set up Nix
 description: Install Nix with this flake's binary caches, optionally applying a candidate update.
 
 inputs:
-  patch:
-    description: A candidate update (flake.lock and the pins `nix run .#update-pins` writes), as a git diff to apply.
+  patch-artifact:
+    description: Name of a workflow artifact holding `flake-update.patch` (candidate update to apply).
     default: ""
 
 runs:
@@ -17,9 +17,17 @@ runs:
           extra-substituters = https://nix-community.cachix.org https://hyprland.cachix.org https://nixos-raspberrypi.cachix.org https://devenv.cachix.org https://rex-rune.cachix.org https://afresquet-dotfiles.cachix.org
           extra-trusted-public-keys = nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs= hyprland.cachix.org-1:a7pgxzMz7+chwVL3/pzj6jIBMioiJM7ypFP8PwtkuGc= nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI= devenv.cachix.org-1:w1cLUi8dv3hnoSPGAuibQv+f9TZLr6cv/Hm9XgU50cw= rex-rune.cachix.org-1:a4YAUumUdnqntmKL5x1x7tg5v6JQ7Th2S8oBIZlO71E= afresquet-dotfiles.cachix.org-1:14Rw96q4DN7l6kkvY3ducxkBwDQrQv8BlHg4XIxkC50=
 
+    - name: Download candidate update
+      if: inputs.patch-artifact != ''
+      uses: actions/download-artifact@v7
+      with:
+        name: ${{ inputs.patch-artifact }}
+        path: /tmp/flake-update-patch
+
     - name: Apply candidate update
-      if: inputs.patch != ''
+      if: inputs.patch-artifact != ''
       shell: bash
-      env:
-        PATCH: ${{ inputs.patch }}
-      run: printf '%s\n' "$PATCH" | git apply && git diff --stat
+      run: |
+        git apply /tmp/flake-update-patch/flake-update.patch
+        rm -rf /tmp/flake-update-patch
+        git diff --stat

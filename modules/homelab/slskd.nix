@@ -64,7 +64,9 @@
         };
 
         systemd.tmpfiles.rules = [
-          "d ${dataDir}      0755 slskd media -"
+          # Owner-only: slskd.yml holds plaintext Soulseek and WebUI credentials
+          # written under SLSKD_UMASK=0002.
+          "d ${dataDir}      0700 slskd media -"
           # Takes over what it wrote back when it ran as root.
           "Z ${dataDir}      -    slskd media -"
           # Setgid + media group so anything Explo/Lidarr later hardlinks out of
@@ -109,6 +111,8 @@
             "--network=ns:/var/run/netns/${namespace}"
             "--dns=1.1.1.1"
             "--cgroups=split"
+            "--cap-drop=ALL"
+            "--security-opt=no-new-privileges"
             # The entrypoint's --user mode: no usermod or chown, it just sets
             # SLSKD_UMASK and execs slskd as this uid and gid.
             "--user=${toString config.users.users.slskd.uid}:${toString config.users.groups.media.gid}"
@@ -116,11 +120,13 @@
         };
 
         # Tie podman-slskd's lifecycle to the namespace's unit so we don't try to
-        # start before the namespace exists.
+        # start before the namespace exists, and gate on the HDD mount.
         systemd.services.podman-slskd = {
           after = [ "${namespace}.service" ];
           bindsTo = [ "${namespace}.service" ];
           partOf = [ "${namespace}.service" ];
+          wantedBy = [ "${namespace}.service" ];
+          unitConfig.RequiresMountsFor = [ "/mnt/hdd" ];
         };
 
         vpnNamespaces.${namespace} = {

@@ -17,6 +17,7 @@ set -euo pipefail
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+: >"$tmp/all"
 failed=()
 
 while read -r row; do

@@ -22,6 +22,8 @@
       config = {
         users.users.navidrome.extraGroups = [ "media" ];
 
+        systemd.services.navidrome.unitConfig.RequiresMountsFor = [ "/mnt/hdd" ];
+
         services.navidrome = {
           enable = true;
           openFirewall = false;

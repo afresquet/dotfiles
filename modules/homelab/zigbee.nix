@@ -4,8 +4,8 @@
     { lib, config, ... }:
     let
       cfg = config.zigbee;
-      # Z2M frontend, host-local.
-      port = 8080;
+      # Z2M frontend, host-local (not 8080, which qbittorrent's wg portMapping uses).
+      port = 8082;
       # Mosquitto, LAN + loopback (Z2M, HA, and LAN clients like the TV's Vetro bridge).
       mqttPort = 1883;
     in
@@ -67,7 +67,10 @@
               adapter = "zstack";
             };
 
-            frontend.port = port;
+            frontend = {
+              host = "127.0.0.1";
+              inherit port;
+            };
             advanced = {
               # The default, 11, overlaps Wi-Fi channel 1, where the TP-Link
               # networks run; 25 sits above Wi-Fi channel 11. On a change, Z2M

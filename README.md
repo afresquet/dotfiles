@@ -24,7 +24,7 @@ and `flake.nix` only lists inputs.
   `flake.modules.{nixos,darwin,homeManager}.<name>`. There are no enable
   options: a machine has an aspect because its configuration imports it.
   Aspects import what they depend on; optional pairings are small
-  integration aspects of their own (`auto-upgrade-telegram`).
+  integration aspects of their own (`monitoring-telegram`).
 - `modules/roles/` holds aspects that group others: `nixos.base`,
   `nixos.desktop`, `nixos.server` (the Pi's infrastructure), `darwin.base`
   (both Macs), `homeManager.base` (every home, the Pi included),

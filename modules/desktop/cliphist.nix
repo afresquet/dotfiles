@@ -27,10 +27,16 @@
               -kb-custom-1 "Delete") || rc=$?
             case $rc in
               0)
-                [ -n "$pick" ] && printf '%s\n' "$pick" | ${cliphist} decode | ${lib.getExe' pkgs.wl-clipboard "wl-copy"}
+                if [ -n "$pick" ]; then
+                  printf '%s\n' "$pick" | ${cliphist} decode | ${lib.getExe' pkgs.wl-clipboard "wl-copy"}
+                fi
                 exit 0
                 ;;
-              10) [ -n "$pick" ] && printf '%s\n' "$pick" | ${cliphist} delete ;;
+              10)
+                if [ -n "$pick" ]; then
+                  printf '%s\n' "$pick" | ${cliphist} delete
+                fi
+                ;;
               *) exit 0 ;;
             esac
           done

@@ -112,7 +112,7 @@ in
           while true; do
             if ! ${rex} session inspect ${session} --autostart=${autostart} >/dev/null 2>&1; then
               ${rex} new ${session} --autostart=${autostart} --cwd ${lib.escapeShellArg workingDirectory} --shell none -- \
-                ${pkgs.bashInteractive}/bin/bash -lc ${lib.getExe sessionScript} >/dev/null || true
+                ${lib.getExe pkgs.bashInteractive} -lc ${lib.escapeShellArg "exec ${lib.getExe sessionScript}"} >/dev/null || true
             fi
             # Returns when the session ends, or at once while no server is up.
             ${rex} wait ${session} --autostart=${autostart} >/dev/null 2>&1 || true
@@ -209,7 +209,7 @@ in
             };
             Service = {
               ExecStart = lib.getExe superviseScript;
-              ExecStop = "${rex} kill ${session} --autostart=false";
+              ExecStop = "-${rex} kill ${session} --autostart=false";
               Restart = "always";
               RestartSec = 30;
             };

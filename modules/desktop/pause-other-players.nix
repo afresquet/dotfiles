@@ -14,12 +14,12 @@
               if [ "$status" != Playing ] || [ "$instance" = playerctld ]; then
                 continue
               fi
-              for other in $(playerctl --list-all 2>/dev/null); do
-                if [ "$other" != "$instance" ] && [ "$other" != playerctld ] &&
-                  [ "$(playerctl --player="$other" status 2>/dev/null)" = Playing ]; then
-                  playerctl --player="$other" pause
+              while IFS= read -r other; do
+                if [ -n "$other" ] && [ "$other" != "$instance" ] && [ "$other" != playerctld ] &&
+                  [ "$(playerctl --player="$other" status 2>/dev/null || true)" = Playing ]; then
+                  playerctl --player="$other" pause 2>/dev/null || true
                 fi
-              done
+              done < <(playerctl --list-all 2>/dev/null || true)
             done
         '';
       };

@@ -40,14 +40,16 @@
       };
 
       systemd.tmpfiles.rules = [
-        "d ${dataDir}        0755 explo media -"
-        "d ${dataDir}/config 0755 explo media -"
+        "d ${dataDir}        0700 explo media -"
+        "d ${dataDir}/config 0700 explo media -"
         # Takes over what it wrote back when it ran as root.
         "Z ${dataDir}        -    explo media -"
         # Setgid so files Explo writes inherit the media group → navidrome can
         # read them via its media-group membership.
         "d ${musicDir}       2775 explo media -"
       ];
+
+      systemd.services.podman-explo.unitConfig.RequiresMountsFor = [ "/mnt/hdd" ];
       virtualisation.oci-containers.containers.explo = {
         image = "ghcr.io/lumepart/explo:latest";
         autoStart = true;

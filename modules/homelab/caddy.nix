@@ -140,8 +140,12 @@ in
             ) cfg.services
             # Dedicated tailnet-only listener for /metrics. The Caddy admin
             # endpoint (2019) stays localhost-only; this exposes just metrics.
+            # Skip access logging so 15s Prometheus scrapes don't spam Loki.
             // {
-              ":${toString metricsPort}".extraConfig = "metrics /metrics";
+              ":${toString metricsPort}" = {
+                logFormat = lib.mkForce "";
+                extraConfig = "metrics /metrics";
+              };
             };
         };
 

@@ -74,6 +74,7 @@
           rex.set("resume.trust.lazygit", { command = { "lazygit", rex.match.any }, detect = true })
           rex.set("resume.trust.lazygit-bare", { command = { "lazygit" }, detect = true })
           rex.set("resume.trust.hunk", { command = { "hunk", rex.match.any }, detect = true })
+          rex.set("resume.trust.hunk-bare", { command = { "hunk" }, detect = true })
         '';
       };
 

@@ -17,7 +17,6 @@ in
     {
       imports = with self.modules.nixos; [
         base
-        nh
         heroic
         minecraft
         piper
@@ -41,10 +40,8 @@ in
         fonts
         fwupd
         keyring
-        locale
         mounting
         mullvad
-        network
         printing
         sddm
         rex-rune
@@ -69,6 +66,16 @@ in
       # PAM service for the home-manager hyprlock module.
       security.pam.services.hyprlock = { };
 
+      # SDDM takes its keyboard layout from here. `enable` stays although the
+      # session is Wayland: it is also what puts the X fonts in Steam's runtime
+      # and xrandr, xset and the like on the system.
+      services.xserver = {
+        enable = true;
+        xkb = {
+          inherit (meta.keyboard) layout variant options;
+        };
+      };
+
       # Power button: a short press suspends; holding it for ~5s does a clean
       # poweroff (logind's default long-press action is "ignore", so without this
       # the only hold behaviour is the firmware's hard cut after ~10s).
@@ -84,7 +91,6 @@ in
           "networkmanager"
           "wheel"
           "tty"
-          "dialout"
         ];
         # Throwaway first-boot password, so a fresh install can log in at SDDM
         # (nixos-install only sets root's). Applies only when the user is
@@ -116,15 +122,23 @@ in
       };
     };
 
-  flake.modules.homeManager.desktop = {
-    imports = with self.modules.homeManager; [
-      base
-      alacritty
-      kitty
-      insomnia
-      stylix
-    ];
-  };
+  flake.modules.homeManager.desktop =
+    { lib, pkgs, ... }:
+    {
+      imports = with self.modules.homeManager; [
+        base
+        alacritty
+        kitty
+        insomnia
+        stylix
+      ];
+
+      # Real copies rather than symlinks so Spotlight indexes the apps.
+      targets.darwin = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
+        copyApps.enable = true;
+        linkApps.enable = false;
+      };
+    };
 
   flake.modules.homeManager.linux-desktop =
     { lib, config, ... }:

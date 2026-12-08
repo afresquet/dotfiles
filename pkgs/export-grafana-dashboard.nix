@@ -6,8 +6,6 @@ pkgs.writeShellApplication {
     jq
   ];
   text = ''
-    set -euo pipefail
-
     if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
       cat >&2 <<EOF
     Usage: export-grafana-dashboard <uid> [output-file]
@@ -46,7 +44,9 @@ pkgs.writeShellApplication {
 
     # `id` is auto-assigned per Grafana instance; `version` and `iteration`
     # change on every save and create noise diffs. Sort keys for stable diffs.
-    if ! curl -sf -u "$grafana_user:$GRAFANA_PASSWORD" \
+    # Credentials go via stdin so the password isn't visible in ps/argv.
+    if ! curl -sf -K - \
+         <<<"user = \"$grafana_user:$GRAFANA_PASSWORD\"" \
          "$grafana_url/api/dashboards/uid/$uid" \
        | jq -S '.dashboard | del(.id, .version, .iteration)' > "$out.tmp"; then
       echo "Failed to fetch dashboard $uid from $grafana_url" >&2

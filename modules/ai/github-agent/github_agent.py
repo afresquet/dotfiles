@@ -18,6 +18,7 @@ import datetime
 import hashlib
 import hmac
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -56,6 +57,13 @@ CHECK = re.compile(r"^(\s*[-*+] \[)([ xX])(\] )(.*?)(\s+\([0-9a-f]{7,40}(?:, [0-
 
 def log(msg):
     print(msg, file=sys.stderr, flush=True)
+
+
+def write_state(path, state):
+    """Write state.json atomically so a mid-write crash can't truncate it."""
+    tmp = path.with_name(f".{path.name}.{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps(state))
+    os.replace(tmp, path)
 
 
 # ─── GitHub API ───
@@ -310,7 +318,14 @@ def set_needs_info(repo, number, token, on):
 def git(*args, cwd, token=None, check=True):
     """git with the token as an HTTP header for github.com, passed through the
     environment so it's neither on a command line nor in a config file."""
-    env = {"HOME": CFG["home"], "PATH": CFG["path"], "GIT_TERMINAL_PROMPT": "0", "GIT_EDITOR": "true"}
+    env = {
+        "HOME": CFG["home"],
+        "PATH": CFG["path"],
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_EDITOR": "true",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_CONFIG_SYSTEM": "/dev/null",
+    }
     if token:
         basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
         env.update(
@@ -320,8 +335,14 @@ def git(*args, cwd, token=None, check=True):
         )
     # The agents can write the clone (a dev shell installs its hooks into
     # .bare/hooks), and what they put there must not run here, outside their
-    # sandbox, as the user that can read the App's key: no hooks, no fsmonitor.
-    safe = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
+    # sandbox, as the user that can read the App's key: no hooks, fsmonitor,
+    # sshCommand or credential helper.
+    safe = [
+        "-c", "core.hooksPath=/dev/null",
+        "-c", "core.fsmonitor=false",
+        "-c", "core.sshCommand=false",
+        "-c", "credential.helper=",
+    ]
     r = subprocess.run([CFG["git"], *safe, *args], cwd=cwd, env=env, capture_output=True, text=True)
     if check and r.returncode:
         raise RuntimeError(f"git {' '.join(args)}: {r.stderr.strip()}")
@@ -600,10 +621,14 @@ def run_job(repo_full, installation, number, force, rebase=False):
     if "pull_request" in issue:
         pr = get(f"/repos/{repo_full}/pulls/{number}", token)
         for_issue = agent_branch_issue(pr, repo_full)
-        if for_issue is not None:
+        if for_issue is not None and for_issue != number:
             # Feedback on the agent's own PR is work on its issue.
             return run_job(repo_full, installation, for_issue, force, rebase)
     with item_lock(repo_full, number):
+        # Re-fetch inside the lock so queued jobs don't act on a stale snapshot
+        # or expired installation token.
+        token = TOKENS.get(installation)
+        issue = get(f"/repos/{repo_full}/issues/{number}", token)
         work(repo_full, installation, token, issue, force, rebase)
 
 
@@ -649,7 +674,7 @@ def work(repo_full, installation, token, issue, force, rebase=False):
             if state.get("fork") != number:
                 comment(repo_full, number, token, "I can't push to a fork's branch, so I'm leaving this PR alone." + MARKER)
                 state["fork"] = number
-                state_file.write_text(json.dumps(state))
+                write_state(state_file, state)
             return
         branch, base = pr["head"]["ref"], pr["base"]["ref"]
         start = base
@@ -690,13 +715,13 @@ def work(repo_full, installation, token, issue, force, rebase=False):
     rebase_only = unchanged
     log(f"{repo_full}#{number}: {issue['title']}")
     state["key"] = key  # handled whatever the outcome; a change reruns it
-    state_file.write_text(json.dumps(state))
+    write_state(state_file, state)
     if not rebase_only and any(b.endswith(" open") for b in blockers):
         log(f"{repo_full}#{number}: blocked by an open issue, waiting")
         return
 
     out = state_dir / time.strftime("%Y%m%d-%H%M%S")
-    out.mkdir()
+    out.mkdir(exist_ok=True)
     context = out / "context.md"
 
     with repo.lock:
@@ -741,7 +766,7 @@ def work(repo_full, installation, token, issue, force, rebase=False):
         if gated and not approved:
             comment(repo_full, number, token, f"{thread.mention}**Plan**\n\n{decision['comment']}\n\nAdd the `{PLAN_APPROVED}` label to go ahead.{MARKER}")
             state["plan"] = {"key": key, "decision": decision}
-            state_file.write_text(json.dumps(state))
+            write_state(state_file, state)
             return
         # Only a plan that waits for approval is posted: the work itself
         # answers the rest.
@@ -780,7 +805,7 @@ def work(repo_full, installation, token, issue, force, rebase=False):
             # else's during the run is, and leaves the key to rerun it.
             thread.set_issue(issue["title"], body)
             state["key"] = thread.key
-            state_file.write_text(json.dumps(state))
+            write_state(state_file, state)
     except Exception as e:
         log(traceback.format_exc())
         try:
@@ -887,16 +912,11 @@ def squash_title(repo_full, base, pr, token):
     return f"{title} (#{pr['number']})" if not firsts or 2 * suffixed > len(firsts) else title
 
 
-def approved_head(repo_full, pr, approved_sha, approved_at, token):
-    """The head an approval covers. GitHub records the commit the reviewer's
-    page had loaded, which lags when the agent pushed while it was open: a
-    newer head counts too if it was committed before the approval."""
+def approved_head(pr, approved_sha):
+    """Require exact head match: committer timestamps are controllable and
+    cannot be trusted to vouch for unreviewed commits."""
     head = pr["head"]["sha"]
     if head == approved_sha:
-        return head
-    commit = get(f"/repos/{repo_full}/commits/{head}", token)["commit"]
-    when = datetime.datetime.fromisoformat
-    if when(commit["committer"]["date"]) < when(approved_at):
         return head
     raise RuntimeError("it changed after the approval; approve the latest commit")
 
@@ -910,13 +930,27 @@ def runs_passed(repo_full, installation, sha, hours=24):
     A run waiting on an environment's approval (Build on a PR) waits for
     it."""
     deadline = time.time() + hours * 3600
+    empty_seen = False
     while True:
-        runs = get_all(f"/repos/{repo_full}/actions/runs?head_sha={sha}", TOKENS.get(installation), key="workflow_runs")
+        try:
+            runs = get_all(f"/repos/{repo_full}/actions/runs?head_sha={sha}", TOKENS.get(installation), key="workflow_runs")
+        except Exception as e:
+            if time.time() > deadline:
+                return f"couldn't poll checks within {hours} hours: {e}"
+            log(f"{repo_full} {sha[:7]}: transient error polling runs: {e}")
+            time.sleep(60)
+            continue
         latest = {}
         for r in runs:
             k = (r["workflow_id"], r["event"])
             if k not in latest or r["id"] > latest[k]["id"]:
                 latest[k] = r
+        if not latest and not empty_seen:
+            # Give newly triggered workflows a moment to appear before treating
+            # an empty run list as passed.
+            empty_seen = True
+            time.sleep(30)
+            continue
         if all(r["status"] == "completed" for r in latest.values()):
             failed = [f"{r['name']} ({r['conclusion']}): {r['html_url']}" for r in latest.values() if r["conclusion"] not in RUN_PASSED]
             return "\n".join(failed) or None
@@ -925,19 +959,19 @@ def runs_passed(repo_full, installation, sha, hours=24):
         time.sleep(60)
 
 
-def merge(repo_full, installation, number, approved_sha, approved_at, reviewer):
+def merge(repo_full, installation, number, approved_sha, reviewer):
     """A trusted approval squash-merges the PR as it was when approved, once
     its checks and builds pass."""
     token = TOKENS.get(installation)
     pr = get(f"/repos/{repo_full}/pulls/{number}", token)
     issue = agent_branch_issue(pr, repo_full)
     try:
-        sha = approved_head(repo_full, pr, approved_sha, approved_at, token)
+        sha = approved_head(pr, approved_sha)
         # Outside the item's lock: this can take hours, and a job pushing
         # meanwhile makes the merge below refuse the moved head.
         if failed := runs_passed(repo_full, installation, sha):
             raise RuntimeError(f"not everything passed:\n\n{failed}")
-    except RuntimeError as e:
+    except Exception as e:
         comment(repo_full, number, TOKENS.get(installation), f"@{reviewer} I couldn't merge this: {e}{MARKER}")
         return
     token = TOKENS.get(installation)
@@ -1073,8 +1107,15 @@ def reconcile():
                 with repo.lock:
                     repo.sync(token, meta["default_branch"])
                     for path in repo.dir.iterdir():
-                        if re.fullmatch(r"(issue|pr)-\d+", path.name) and path.name not in keep:
-                            repo.remove(path)
+                        m = re.fullmatch(r"(?:issue|pr)-(\d+)", path.name)
+                        if not m or path.name in keep:
+                            continue
+                        lock = item_lock(full, int(m.group(1)))
+                        if lock.acquire(blocking=False):
+                            try:
+                                repo.remove(path)
+                            finally:
+                                lock.release()
         except Exception:
             complete = False
             log(f"reconcile installation {inst['id']}: {traceback.format_exc()}")
@@ -1156,7 +1197,7 @@ def route(event, p):
     review = p.get("review") or {}
     if event == "pull_request_review" and action == "submitted" and (review.get("state") or "").lower() == "approved":
         if LABEL in labels_of(item) and trusted(review["user"]["login"], review.get("author_association")):
-            threading.Thread(target=merge, args=(repo, installation, item["number"], review["commit_id"], review["submitted_at"], review["user"]["login"]), daemon=True).start()
+            threading.Thread(target=merge, args=(repo, installation, item["number"], review["commit_id"], review["user"]["login"]), daemon=True).start()
             return 202
         return 204
     number = item["number"]
@@ -1170,29 +1211,39 @@ def route(event, p):
     return 204
 
 
+WEBHOOK_SEM = threading.Semaphore(16)
+
+
 class Handler(BaseHTTPRequestHandler):
+    timeout = 15
+
     def reply(self, code):
         self.send_response(code)
         self.send_header("Content-Length", "0")
         self.end_headers()
 
     def do_POST(self):  # noqa: N802 (http.server's naming)
-        length = self.headers.get("Content-Length", "")
-        if not length.isdigit():
-            return self.reply(400)
-        if int(length) > 25 * 1024 * 1024:  # GitHub's own cap
-            return self.reply(413)
-        body = self.rfile.read(int(length))
-        secret = Path(CFG["webhookSecretFile"]).read_text().strip().encode()
-        expected = "sha256=" + hmac.new(secret, body, hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(self.headers.get("X-Hub-Signature-256", ""), expected):
-            return self.reply(401)
+        if not WEBHOOK_SEM.acquire(blocking=False):
+            return self.reply(503)
         try:
-            code = route(self.headers.get("X-GitHub-Event", ""), json.loads(body))
-        except Exception:
-            log(traceback.format_exc())
-            code = 500
-        self.reply(code)
+            length = self.headers.get("Content-Length", "")
+            if not length.isdigit():
+                return self.reply(400)
+            if int(length) > 5 * 1024 * 1024:
+                return self.reply(413)
+            body = self.rfile.read(int(length))
+            secret = Path(CFG["webhookSecretFile"]).read_text().strip().encode()
+            expected = "sha256=" + hmac.new(secret, body, hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(self.headers.get("X-Hub-Signature-256", ""), expected):
+                return self.reply(401)
+            try:
+                code = route(self.headers.get("X-GitHub-Event", ""), json.loads(body))
+            except Exception:
+                log(traceback.format_exc())
+                code = 500
+            self.reply(code)
+        finally:
+            WEBHOOK_SEM.release()
 
     def log_message(self, fmt, *args):
         log(f"webhook: {fmt % args}")

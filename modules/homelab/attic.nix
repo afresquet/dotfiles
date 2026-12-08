@@ -131,11 +131,13 @@
               RemainAfterExit = true;
               DynamicUser = true;
               RuntimeDirectory = "attic-caches";
+              RuntimeDirectoryMode = "0700";
               EnvironmentFile = atticd.environmentFile;
               TimeoutStartSec = "2min";
             };
             script = ''
               set -euo pipefail
+              trap 'rm -rf /run/attic-caches/attic' EXIT
               until ${lib.getExe pkgs.curl} -fsS -o /dev/null ${api}/; do sleep 1; done
               token=$(${atticadm} make-token --sub attic-caches --validity "10 minutes" ${
                 lib.concatMapStringsSep " " (
@@ -201,7 +203,8 @@
               lib.mapAttrsToList (
                 name: c:
                 let
-                  cache = "(SELECT id FROM cache WHERE name = '${lib.replaceStrings [ "'" ] [ "''" ] name}')";
+                  escapedName = lib.replaceStrings [ "'" ] [ "''" ] name;
+                  cache = "(SELECT id FROM cache WHERE name = '${escapedName}')";
                 in
                 ''
                   sql <<'SQL'
@@ -221,7 +224,7 @@
                   )
                   DELETE FROM object WHERE cache_id = ${cache}
                     AND nar_id IN (SELECT nar_id FROM ranked WHERE kept > ${toString c.maxSize});
-                  SELECT 'Evicted ' || changes() || ' paths from ${name}';
+                  SELECT 'Evicted ' || changes() || ' paths from ${escapedName}';
                   SQL
                 ''
               ) capped

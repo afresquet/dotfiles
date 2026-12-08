@@ -6,7 +6,7 @@
         enable = true;
         powerOnBoot = true;
         settings.General = {
-          JustWorksRepairing = "always";
+          JustWorksRepairing = "confirm";
           Experimental = true;
         };
       };

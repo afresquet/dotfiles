@@ -16,7 +16,10 @@ HOLD_MS=${HOLD_MS:-2000}
 pidfile=/data/local/tmp/autooff.pid
 if [ -f "$pidfile" ]; then
   old=$(cat "$pidfile")
-  kill -- "-$old" 2>/dev/null || kill "$old" 2>/dev/null
+  # /data/local/tmp persists across reboots; verify the PID still belongs to autooff.sh.
+  if [ -n "$old" ] && [ "$old" != "$$" ] && grep -q "autooff.sh" "/proc/$old/cmdline" 2>/dev/null; then
+    kill -- "-$old" 2>/dev/null || kill "$old" 2>/dev/null
+  fi
 fi
 echo $$ >"$pidfile"
 started=$(date +%s)
@@ -26,6 +29,7 @@ off() {
   log -t autooff "$1, shutting down"
   echo "$(date) $1" >/data/local/tmp/autooff.last
   svc power shutdown
+  exit 0
 }
 
 ir=$(getevent -pl 2>/dev/null | grep -B1 '"sunxi-ir"' | sed -n 's|^add device [0-9]*: ||p')
