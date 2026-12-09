@@ -86,6 +86,9 @@ in
           #              break Tailscale connectivity
           system.activationScripts.postActivation.text = ''
             pmset -a womp 1 powernap 0
+            # Headless: nobody searches Spotlight here, so stop mds from indexing
+            # every volume (and the Nix store) in the background.
+            mdutil -a -i off >/dev/null
           '';
 
           determinateNix = {
