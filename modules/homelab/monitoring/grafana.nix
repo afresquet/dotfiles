@@ -94,7 +94,7 @@ in
             inherit (d) id json extraFilter;
             inherit name;
           };
-        }) piDashboards
+        }) (piDashboards // cfg.extraDashboards)
       );
 
       # The Pi's alerts, as one rule group. Each query is turned into a series
@@ -208,6 +208,29 @@ in
     in
     {
       options.monitoring = {
+        extraDashboards = lib.mkOption {
+          type = lib.types.attrsOf (
+            lib.types.submodule {
+              options = {
+                json = lib.mkOption {
+                  type = lib.types.nullOr lib.types.path;
+                  default = null;
+                };
+                id = lib.mkOption {
+                  type = lib.types.nullOr lib.types.int;
+                  default = null;
+                };
+                extraFilter = lib.mkOption {
+                  type = lib.types.str;
+                  default = ".";
+                };
+              };
+            }
+          );
+          default = { };
+          description = "Additional Grafana dashboards for non-Pi targets provisioned by this host.";
+        };
+
         grafanaAlerting = lib.mkOption {
           type = lib.types.attrsOf lib.types.path;
           default = { };

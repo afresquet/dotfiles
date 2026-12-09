@@ -47,6 +47,18 @@ in
             concurrency = 4;
           };
 
+          # Living room Samsung TV (Vetro Prometheus exporter Shard on the LAN).
+          monitoring = {
+            extraScrapeConfigs = [
+              {
+                job_name = "samsung-tv";
+                metrics_path = "/plugins/prometheus/api/metrics";
+                static_configs = [ { targets = [ "192.168.0.186:8099" ]; } ];
+              }
+            ];
+            extraDashboards.samsung-tv.json = ../../homelab/monitoring/dashboards/samsung-tv.json;
+          };
+
           # Server-mode: this Mini is headless, runs Prometheus/Grafana 24/7, and
           # should come back from anything (sleep, freeze, power loss) without the
           # user touching it.

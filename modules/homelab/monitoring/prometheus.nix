@@ -85,73 +85,82 @@ in
                 replacement = "${targetHost}:${toString blackboxPort}";
               }
             ];
-          };
+          }
+          ++ cfg.extraScrapeConfigs;
         }
       );
     in
     {
-      daemonUsers.prometheus = {
-        uid = 480;
-        dirs = [ dataDir ];
-        logs = [
-          "/var/log/prometheus.log"
-          "/var/log/prometheus.err"
-        ];
+      options.monitoring.extraScrapeConfigs = lib.mkOption {
+        type = lib.types.listOf (lib.types.attrsOf lib.types.anything);
+        default = [ ];
+        description = "Additional Prometheus scrape_configs for non-Pi targets scraped directly by this host.";
       };
 
-      monitoring.datasources.prometheus = pkgs.writeText "prometheus-datasource.yaml" ''
-        apiVersion: 1
-        # Drop any pre-existing entry first; if it was provisioned before we
-        # pinned a UID, Grafana refuses to update it ("data source not found"
-        # by UID, but name conflicts on insert).
-        deleteDatasources:
-          - { name: Prometheus, orgId: 1 }
-        datasources:
-          - name: Prometheus
-            uid: prometheus
-            type: prometheus
-            access: proxy
-            url: http://127.0.0.1:${toString port}
-            isDefault: true
-      '';
-
-      launchd.daemons.prometheus.serviceConfig = {
-        Label = "com.prometheus.prometheus";
-        UserName = "prometheus";
-        GroupName = "prometheus";
-        # /bin/sh + wait4path wrapper: Determinate Nix mounts /nix from its
-        # own APFS volume via a separate launchd job, so at boot xpcproxy
-        # can hit ENOENT on the /nix/store binary, exit 78 instantly, and
-        # land the daemon in launchd's penalty box (where KeepAlive stops
-        # rescuing it). Wrapping in /bin/sh — always present pre-mount —
-        # lets us block on wait4path until /nix actually appears, then exec.
-        ProgramArguments =
-          let
-            exe = lib.getExe' pkgs.prometheus "prometheus";
-          in
-          [
-            "/bin/sh"
-            "-c"
-            ''
-              /bin/wait4path "$0"
-              exec "$0" "$@"
-            ''
-            exe
-            "--config.file=${prometheusConfig}"
-            "--storage.tsdb.path=${dataDir}"
-            "--storage.tsdb.retention.time=${retention}"
-            "--web.listen-address=${cfg.bindAddress}:${toString port}"
-            "--web.external-url=https://${piConfig.reverseProxy.services.prometheus.host}/"
+      config = {
+        daemonUsers.prometheus = {
+          uid = 480;
+          dirs = [ dataDir ];
+          logs = [
+            "/var/log/prometheus.log"
+            "/var/log/prometheus.err"
           ];
-        WorkingDirectory = dataDir;
-        RunAtLoad = true;
-        KeepAlive = true;
-        # Retained as defense-in-depth for *genuine* crashes — the wait4path
-        # wrapper handles the pre-mount race that originally pushed this
-        # daemon into the penalty box.
-        ThrottleInterval = 60;
-        StandardOutPath = "/var/log/prometheus.log";
-        StandardErrorPath = "/var/log/prometheus.err";
+        };
+
+        monitoring.datasources.prometheus = pkgs.writeText "prometheus-datasource.yaml" ''
+          apiVersion: 1
+          # Drop any pre-existing entry first; if it was provisioned before we
+          # pinned a UID, Grafana refuses to update it ("data source not found"
+          # by UID, but name conflicts on insert).
+          deleteDatasources:
+            - { name: Prometheus, orgId: 1 }
+          datasources:
+            - name: Prometheus
+              uid: prometheus
+              type: prometheus
+              access: proxy
+              url: http://127.0.0.1:${toString port}
+              isDefault: true
+        '';
+
+        launchd.daemons.prometheus.serviceConfig = {
+          Label = "com.prometheus.prometheus";
+          UserName = "prometheus";
+          GroupName = "prometheus";
+          # /bin/sh + wait4path wrapper: Determinate Nix mounts /nix from its
+          # own APFS volume via a separate launchd job, so at boot xpcproxy
+          # can hit ENOENT on the /nix/store binary, exit 78 instantly, and
+          # land the daemon in launchd's penalty box (where KeepAlive stops
+          # rescuing it). Wrapping in /bin/sh — always present pre-mount —
+          # lets us block on wait4path until /nix actually appears, then exec.
+          ProgramArguments =
+            let
+              exe = lib.getExe' pkgs.prometheus "prometheus";
+            in
+            [
+              "/bin/sh"
+              "-c"
+              ''
+                /bin/wait4path "$0"
+                exec "$0" "$@"
+              ''
+              exe
+              "--config.file=${prometheusConfig}"
+              "--storage.tsdb.path=${dataDir}"
+              "--storage.tsdb.retention.time=${retention}"
+              "--web.listen-address=${cfg.bindAddress}:${toString port}"
+              "--web.external-url=https://${piConfig.reverseProxy.services.prometheus.host}/"
+            ];
+          WorkingDirectory = dataDir;
+          RunAtLoad = true;
+          KeepAlive = true;
+          # Retained as defense-in-depth for *genuine* crashes — the wait4path
+          # wrapper handles the pre-mount race that originally pushed this
+          # daemon into the penalty box.
+          ThrottleInterval = 60;
+          StandardOutPath = "/var/log/prometheus.log";
+          StandardErrorPath = "/var/log/prometheus.err";
+        };
       };
     };
 }

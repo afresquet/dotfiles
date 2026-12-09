@@ -1,0 +1,270 @@
+{
+  "panels": [
+    {
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "options": {
+                "0": {
+                  "color": "yellow",
+                  "text": "Standby"
+                },
+                "1": {
+                  "color": "green",
+                  "text": "On"
+                }
+              },
+              "type": "value"
+            }
+          ]
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "targets": [
+        {
+          "expr": "up{job=\"samsung-tv\"}",
+          "refId": "A"
+        }
+      ],
+      "title": "TV Status",
+      "type": "stat"
+    },
+    {
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 70
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
+            ]
+          },
+          "unit": "celsius"
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 0
+      },
+      "id": 2,
+      "targets": [
+        {
+          "expr": "tv_soc_temperature_celsius{job=\"samsung-tv\"}",
+          "refId": "A"
+        }
+      ],
+      "title": "SoC Temperature",
+      "type": "stat"
+    },
+    {
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": -75
+              },
+              {
+                "color": "green",
+                "value": -60
+              }
+            ]
+          },
+          "unit": "dBm"
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 0
+      },
+      "id": 3,
+      "targets": [
+        {
+          "expr": "tv_wifi_signal_dbm{job=\"samsung-tv\"}",
+          "refId": "A"
+        }
+      ],
+      "title": "Wi-Fi Signal",
+      "type": "stat"
+    },
+    {
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
+      "id": 4,
+      "targets": [
+        {
+          "expr": "node_time_seconds{job=\"samsung-tv\"} - node_boot_time_seconds{job=\"samsung-tv\"}",
+          "refId": "A"
+        }
+      ],
+      "title": "Uptime",
+      "type": "stat"
+    },
+    {
+      "fieldConfig": {
+        "defaults": {
+          "max": 100,
+          "min": 0,
+          "unit": "percent"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 4
+      },
+      "id": 5,
+      "targets": [
+        {
+          "expr": "100 - (avg(rate(node_cpu_seconds_total{job=\"samsung-tv\",mode=\"idle\"}[2m])) * 100)",
+          "legendFormat": "Total CPU",
+          "refId": "A"
+        },
+        {
+          "expr": "100 - (avg by (cpu) (rate(node_cpu_seconds_total{job=\"samsung-tv\",mode=\"idle\"}[2m])) * 100)",
+          "legendFormat": "CPU {{cpu}}",
+          "refId": "B"
+        }
+      ],
+      "title": "CPU Usage",
+      "type": "timeseries"
+    },
+    {
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 4
+      },
+      "id": 6,
+      "targets": [
+        {
+          "expr": "node_memory_MemTotal_bytes{job=\"samsung-tv\"} - node_memory_MemAvailable_bytes{job=\"samsung-tv\"}",
+          "legendFormat": "RAM Used",
+          "refId": "A"
+        },
+        {
+          "expr": "node_memory_MemAvailable_bytes{job=\"samsung-tv\"}",
+          "legendFormat": "RAM Available",
+          "refId": "B"
+        },
+        {
+          "expr": "node_memory_SwapTotal_bytes{job=\"samsung-tv\"} - node_memory_SwapFree_bytes{job=\"samsung-tv\"}",
+          "legendFormat": "Swap Used",
+          "refId": "C"
+        },
+        {
+          "expr": "node_memory_zram0_bytes{job=\"samsung-tv\"}",
+          "legendFormat": "zram0",
+          "refId": "D"
+        }
+      ],
+      "title": "Memory & Swap",
+      "type": "timeseries"
+    },
+    {
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 12
+      },
+      "id": 7,
+      "targets": [
+        {
+          "expr": "rate(node_network_receive_bytes_total{job=\"samsung-tv\",device!=\"lo\"}[2m])",
+          "legendFormat": "RX {{device}}",
+          "refId": "A"
+        },
+        {
+          "expr": "rate(node_network_transmit_bytes_total{job=\"samsung-tv\",device!=\"lo\"}[2m])",
+          "legendFormat": "TX {{device}}",
+          "refId": "B"
+        }
+      ],
+      "title": "Network Throughput",
+      "type": "timeseries"
+    },
+    {
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 12
+      },
+      "id": 8,
+      "targets": [
+        {
+          "expr": "tv_soc_temperature_celsius{job=\"samsung-tv\"}",
+          "legendFormat": "SoC Temp",
+          "refId": "A"
+        }
+      ],
+      "title": "SoC Temperature History",
+      "type": "timeseries"
+    }
+  ],
+  "schemaVersion": 39,
+  "tags": [
+    "samsung-tv",
+    "vetro"
+  ],
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "title": "Samsung TV",
+  "uid": "samsung-tv-vetro",
+  "version": 1
+}
