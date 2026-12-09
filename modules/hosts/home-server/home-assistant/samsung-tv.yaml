@@ -1,0 +1,33 @@
+# Nix-managed HA package (home-assistant-container.packages). Edit here.
+#
+# Living room Samsung TV (TQ75Q6FAAUXXC, 192.168.0.186): wake via KEY_POWER
+# over the WebSocket remote when the Samsung Smart TV integration receives a
+# turn-on request. On Wi-Fi with "Power On with Mobile" enabled this model
+# ignores UDP WoL magic packets in standby, but keeps its port 8002 WebSocket
+# open and wakes on KEY_POWER.
+
+automation:
+  - id: samsung_tv_turn_on
+    alias: "Samsung TV: turn on"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: samsungtv.turn_on
+        entity_id: media_player.tv_living_room
+    conditions:
+      # KEY_POWER is a toggle; never send it if the TV is already on.
+      - condition: not
+        conditions:
+          - condition: state
+            entity_id: media_player.tv_living_room
+            state: "on"
+    actions:
+      - action: remote.send_command
+        target:
+          entity_id: remote.tv_living_room
+        data:
+          command: KEY_POWER
+      # Cooldown while HA's polled state catches up so a double-tap can't
+      # immediately toggle the TV back off.
+      - delay:
+          seconds: 5

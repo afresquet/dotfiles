@@ -60,6 +60,7 @@ in
               dune_weaver = ./home-assistant/dune-weaver.yaml;
               laundry_done = ./home-assistant/laundry-done.yaml;
               nyx_food = ./home-assistant/nyx-food.yaml;
+              samsung_tv = ./home-assistant/samsung-tv.yaml;
             };
           };
           # The Dune Weaver table's web UI, on the LAN (HA talks to it by IP).
