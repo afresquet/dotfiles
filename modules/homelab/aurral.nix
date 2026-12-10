@@ -36,9 +36,9 @@
       };
 
       # Music discovery and requests. Nixflix wires it to Prowlarr and slskd
-      # and adds its library (/mnt/hdd/media/aurral, which it manages apart
-      # from Lidarr's) to Navidrome and Jellyfin. Discovery sources
-      # (ListenBrainz) and Flows are set up in its UI.
+      # and serves its library, /mnt/hdd/media/music, from Navidrome and
+      # Jellyfin. Discovery sources (ListenBrainz) and Flows are set up in its
+      # UI.
       nixflix.aurral = {
         enable = true;
         apiKey._secret = config.age.secrets.aurral-api-key.path;

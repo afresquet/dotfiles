@@ -14,8 +14,7 @@
 
       age.secrets.navidrome-password.file = ../../secrets/navidrome-password.age;
 
-      # Serves Lidarr's root folder, /mnt/hdd/media/music (nixflix adds
-      # Aurral's library as a second one).
+      # Serves Aurral's library, /mnt/hdd/media/music.
       nixflix.navidrome = {
         enable = true;
         # The admin nixflix logs in with. Mutable (the default): the password

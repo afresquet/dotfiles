@@ -13,7 +13,6 @@
       apps = {
         radarr = 7878;
         sonarr = 8989;
-        lidarr = 8686;
         prowlarr = 9696;
         bazarr = 6767;
         jellyseerr = 5055;
@@ -32,7 +31,6 @@
       exporterPorts = {
         radarr = 9707;
         sonarr = 9708;
-        lidarr = 9709;
         prowlarr = 9711;
         bazarr = 9712;
       };
@@ -62,7 +60,6 @@
           [
             "sonarr-api-key"
             "radarr-api-key"
-            "lidarr-api-key"
             "prowlarr-api-key"
             "arr-password"
             "rutracker-password"
@@ -83,10 +80,6 @@
         radarr = {
           enable = true;
           config = arrConfig "radarr";
-        };
-        lidarr = {
-          enable = true;
-          config = arrConfig "lidarr";
         };
         prowlarr = {
           enable = true;
@@ -193,10 +186,6 @@
               displayName = "Sonarr";
               description = "TV shows";
             };
-            lidarr = {
-              displayName = "Lidarr";
-              description = "Music";
-            };
             bazarr = {
               displayName = "Bazarr";
               description = "Subtitles";
@@ -247,7 +236,7 @@
       ) exporterPorts;
 
       # onedr0p/exportarr's bundled "all-in-one" dashboard for Prowlarr +
-      # Radarr/Sonarr/Lidarr (Readarr and Sabnzbd panels stay empty: we don't
+      # Radarr/Sonarr (the Lidarr, Readarr and Sabnzbd panels stay empty: we don't
       # run them), from the source of the exporter we run.
       monitoring.dashboards.exportarr.json = "${config.services.prometheus.exporters.exportarr-radarr.package.src}/examples/grafana/dashboard2.json";
     };

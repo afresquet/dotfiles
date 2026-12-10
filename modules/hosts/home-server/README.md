@@ -41,7 +41,7 @@ agenix -e <name>.age
 | `mullvad-wg.age`                | full Mullvad WireGuard config (`[Interface]` + `[Peer]`). **Override `DNS = 10.64.0.1` with `DNS = 1.1.1.1`** — Mullvad's own DNS sinkholes torrent indexers to `127.0.0.1`. See VPN namespace section below. |
 | `aurral-api-key.age`, `aurral-password.age` | Aurral's API key (any random string of 32+ characters) and its admin password (§10) |
 | `cloudflare-dns.age`             | `CLOUDFLARE_DNS_API_TOKEN=...`: a Cloudflare API token with Zone → DNS → Edit on `afresquet.com`, for the `*.home.afresquet.com` certificate (DNS challenge, so nothing is exposed publicly). |
-| `sonarr-api-key.age`, `radarr-api-key.age`, `lidarr-api-key.age`, `prowlarr-api-key.age`, `seerr-api-key.age` | any random string per app (`random chars --length 32`): nixflix sets it as the app's API key, and Homepage (`homepage-api-keys.age`) and the exporters must use the same |
+| `sonarr-api-key.age`, `radarr-api-key.age`, `prowlarr-api-key.age`, `seerr-api-key.age` | any random string per app (`random chars --length 32`): nixflix sets it as the app's API key, and Homepage (`homepage-api-keys.age`) and the exporters must use the same |
 | `bazarr-api-key.age` | Bazarr's API key: the one it uses now (Settings → General), which `homepage-api-keys.age` holds a copy of |
 | `bazarr-opensubtitles-password.age`, `bazarr-subdl-api-key.age` | Bazarr's OpenSubtitles.com password (user `afresquet`) and subdl API key (§8) |
 | `arr-password.age`              | the *arr apps' login password (user `afresquet`)           |
@@ -154,15 +154,15 @@ Prometheus exporter, the *arr apps) skips it.
 
 ## 7. The media stack (nixflix)
 
-Sonarr, Radarr, Lidarr, Prowlarr, qBittorrent, Jellyfin, Jellyseerr, Navidrome
+Sonarr, Radarr, Prowlarr, qBittorrent, Jellyfin, Jellyseerr, Navidrome, Aurral
 and slskd run through [nixflix](https://github.com/kiriwalawren/nixflix)
 (`modules/homelab/nixflix.nix` and the aspects that enable its parts). Its
 setup units (`sonarr-rootfolders`, `prowlarr-indexers`, `jellyfin-libraries`,
 ...) configure each app through its API on every start, from the Nix config:
 
 - logins and API keys (the secrets in §1),
-- root folders (`/mnt/hdd/media/{tv,movies,music}`), the qBittorrent download
-  client (category `sonarr` / `radarr` / `lidarr` / `prowlarr`, saving under
+- root folders (`/mnt/hdd/media/{tv,movies}`), the qBittorrent download
+  client (category `sonarr` / `radarr` / `prowlarr`, saving under
   `/mnt/hdd/downloads/torrent/<category>`), media management, delay profiles,
 - Prowlarr's indexers (`modules/homelab/arr.nix`) and its apps,
 - Jellyfin's libraries (Shows, Movies, Music, Books) and admin user,
@@ -179,7 +179,6 @@ apps' own.
 |------------|--------------------------------------------|
 | Sonarr     | `https://sonarr.home.afresquet.com/`       |
 | Radarr     | `https://radarr.home.afresquet.com/`       |
-| Lidarr     | `https://lidarr.home.afresquet.com/`       |
 | Prowlarr   | `https://prowlarr.home.afresquet.com/`     |
 | Jellyfin   | `https://jellyfin.home.afresquet.com/` (or `http://<lan-ip>:8096/` for TVs and phones on the LAN) |
 | Jellyseerr | `https://jellyseerr.home.afresquet.com/`   |
@@ -223,7 +222,7 @@ Set up in its UI, once:
 
 URL: `https://navidrome.home.afresquet.com/`
 
-Subsonic-compatible streaming server on Lidarr's root folder,
+Subsonic-compatible streaming server on Aurral's library (§10),
 `/mnt/hdd/media/music`, through nixflix. The admin, `afresquet`, logs in with
 `navidrome-password` (only set when nixflix has to create the user). The
 scanner picks new files up by itself; watch it with
@@ -238,9 +237,9 @@ URL: `https://aurral.home.afresquet.com/`
 
 Music discovery and requests, through nixflix (`modules/homelab/aurral.nix`).
 Nixflix wires it to Prowlarr and slskd, creates the admin login (`afresquet`,
-`aurral-password`) and adds its library, `/mnt/hdd/media/aurral/`, to
-Navidrome and Jellyfin. Aurral owns that folder (it renames and deletes what
-is in it), which is why it is apart from Lidarr's `/mnt/hdd/media/music/`.
+`aurral-password`) and serves its library, `/mnt/hdd/media/music/`, from
+Navidrome and Jellyfin. Aurral owns that folder: it renames and deletes what
+is in it, so put music there through Aurral only.
 
 Set up in its UI, once: the discovery sources (connect ListenBrainz with your
 username and token) and the Flows, scheduled playlists that download their own

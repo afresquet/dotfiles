@@ -21,7 +21,7 @@
       # exits via Mullvad. Mullvad doesn't forward ports, so inbound peer
       # connections from the open internet won't reach it; outbound-initiated
       # transfers still work, with fewer peers. It shares the music library
-      # (Lidarr's root folder), which is what gets past the leecher rules most
+      # (Aurral's), which is what gets past the leecher rules most
       # users set ("reject users sharing <N files").
       nixflix.slskd = {
         enable = true;

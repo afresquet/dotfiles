@@ -127,7 +127,6 @@ in
     [
       "sonarr-api-key"
       "radarr-api-key"
-      "lidarr-api-key"
       "prowlarr-api-key"
       # The *arr apps' login (user afresquet), shared by all four.
       "arr-password"

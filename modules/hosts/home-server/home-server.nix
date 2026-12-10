@@ -100,9 +100,8 @@ in
             # apps migrate their databases forward, and going back to stable's older
             # versions would downgrade them. pihole-exporter is here for 1.3's fix
             # of scrapes that stall after one times out (stable has 1.2). Nixflix
-            # targets unstable and wants Lidarr 3.1.6+ (stable has 3.1.0) and Aurral
-            # 3.1+ (stable has 2.10); slskd's database is 0.26's, which stable's
-            # 0.24 can't read.
+            # targets unstable and wants Aurral 3.1+ (stable has 2.10); slskd's
+            # database is 0.26's, which stable's 0.24 can't read.
             (
               final: _:
               let
@@ -113,7 +112,6 @@ in
                   bazarr
                   grafana-alloy
                   jellyfin
-                  lidarr
                   aurral
                   prometheus-pihole-exporter
                   prowlarr
