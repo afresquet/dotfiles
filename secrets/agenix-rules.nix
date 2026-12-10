@@ -111,7 +111,7 @@ in
 }
 # The media stack's credentials, for nixflix (modules/homelab/nixflix.nix),
 # which configures every app from them. One raw value per file, no trailing
-# newline needed. The *arr, Seerr and slskd API keys keep the values the apps
+# newline needed. The *arr, Seerr, slskd and Bazarr API keys keep the values the apps
 # already use (Homepage's widgets hold copies); the Jellyfin key is
 # new (`openssl rand -hex 16`).
 // builtins.listToAttrs (
@@ -150,5 +150,9 @@ in
       # Aurral's API key (32+ characters) and admin login (user afresquet).
       "aurral-api-key"
       "aurral-password"
+      # Bazarr's API key and its subtitle provider accounts.
+      "bazarr-api-key"
+      "bazarr-opensubtitles-password"
+      "bazarr-subdl-api-key"
     ]
 )

@@ -42,6 +42,8 @@ agenix -e <name>.age
 | `aurral-api-key.age`, `aurral-password.age` | Aurral's API key (any random string of 32+ characters) and its admin password (§10) |
 | `cloudflare-dns.age`             | `CLOUDFLARE_DNS_API_TOKEN=...`: a Cloudflare API token with Zone → DNS → Edit on `afresquet.com`, for the `*.home.afresquet.com` certificate (DNS challenge, so nothing is exposed publicly). |
 | `sonarr-api-key.age`, `radarr-api-key.age`, `lidarr-api-key.age`, `prowlarr-api-key.age`, `seerr-api-key.age` | any random string per app (`random chars --length 32`): nixflix sets it as the app's API key, and Homepage (`homepage-api-keys.age`) and the exporters must use the same |
+| `bazarr-api-key.age` | Bazarr's API key: the one it uses now (Settings → General), which `homepage-api-keys.age` holds a copy of |
+| `bazarr-opensubtitles-password.age`, `bazarr-subdl-api-key.age` | Bazarr's OpenSubtitles.com password (user `afresquet`) and subdl API key (§8) |
 | `arr-password.age`              | the *arr apps' login password (user `afresquet`)           |
 | `rutracker-password.age`        | Prowlarr's RuTracker.org password (user `das313`)          |
 | `qbittorrent-password.age`      | the qBittorrent WebUI password in plain text, which the *arr apps log in with |
@@ -201,17 +203,21 @@ Jellyseerr → Sonarr/Radarr → Prowlarr → indexer → qBittorrent
 
 URL: `https://bazarr.home.afresquet.com/`
 
-Not part of nixflix, so configured in its UI.
+Not part of nixflix; `services.bazarr.settings` in `modules/homelab/arr.nix`
+declares its API key, the Sonarr, Radarr and Jellyfin connections (Jellyfin
+rescans an item when its subtitles change) and the subtitle providers with
+their accounts (`bazarr-*.age`, §1). Those settings override `config.yaml` at
+every start, so change them in Nix; the UI shows them but loses edits on
+restart.
+
+Set up in its UI, once:
 
 1. Default login: `admin` / `admin` — **change immediately** in
    Settings → General.
-2. **Settings → Sonarr** → enable → URL `http://127.0.0.1:8989`, paste Sonarr's API key.
-3. **Settings → Radarr** → enable → URL `http://127.0.0.1:7878`, paste Radarr's
-   API key.
-4. **Settings → Languages**: pick the subtitle languages you want and the
-   default profile.
-5. **Settings → Providers**: add OpenSubtitles, Subscene, etc. (some need
-   accounts).
+2. **Settings → Languages**: the language profiles and the default profile
+   for new series and movies (Bazarr keeps them in its database).
+3. **Settings → Subtitles**: adaptive searching and the rest of the search
+   behaviour.
 
 ## 9. Navidrome
 
@@ -305,8 +311,8 @@ nsncd daemon, which resolves using the host's resolv.conf (the Livebox, which
 ISP-poisons torrent sites). Disabling nscd makes each process do its own NSS
 lookups in its own namespace.
 
-The upstream NixOS modules of some services (Bazarr) still have `InaccessiblePaths=/run/nscd` and
-`BindReadOnlyPaths=/run/nscd` baked into their hardening config (assumption
+The VPN-confined units (qBittorrent, slskd, the WireGuard exporter) have `InaccessiblePaths=/run/nscd`
+in their hardening config (an assumption
 that nscd is always enabled). To satisfy systemd's mount-namespacing, we
 create an empty `/run/nscd` via `systemd.tmpfiles.rules`. Don't remove that
 rule.
@@ -357,9 +363,8 @@ declarative:
   import completes (each *arr's "Remove Completed Downloads" toggle). Pause
   rather than remove keeps *arr's database consistent — removing behind its
   back triggers a health-check warning.
-- **API keys**: declared (agenix, §1) for everything nixflix runs, which
-  wires the apps together with them. Only Bazarr holds copies of its own
-  (Sonarr's and Radarr's), pasted in its UI.
+- **API keys**: declared (agenix, §1) for everything nixflix and Bazarr run,
+  which wires the apps together with them.
 - **`home-server` (bare hostname)**: aliased on the Pi-hole vhost in caddy so
   Tailscale MagicDNS users have a path in even when subdomain DNS isn't working
   yet. Don't remove that alias.

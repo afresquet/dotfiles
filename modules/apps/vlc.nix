@@ -1,7 +1,3 @@
 {
-  flake.modules.nixos.vlc =
-    { pkgs, ... }:
-    {
-      environment.systemPackages = [ pkgs.vlc ];
-    };
+  flake.modules.nixos.vlc.programs.vlc.enable = true;
 }

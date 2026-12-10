@@ -46,13 +46,13 @@ in
 
           assertions =
             let
-              stableSlskd =
-                inputs.nixos-raspberrypi.inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system}.slskd;
+              stablePkgs =
+                inputs.nixos-raspberrypi.inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system};
             in
             [
               {
-                assertion = lib.versionOlder stableSlskd.version "0.26";
-                message = "home-server: stable nixpkgs now has slskd ${stableSlskd.version}, which reads the 0.26 database; drop slskd from the unstable overlay in modules/hosts/home-server/home-server.nix";
+                assertion = lib.versionOlder stablePkgs.slskd.version "0.26";
+                message = "home-server: stable nixpkgs now has slskd ${stablePkgs.slskd.version}, which reads the 0.26 database; drop slskd from the unstable overlay in modules/hosts/home-server/home-server.nix";
               }
             ];
 
@@ -209,9 +209,9 @@ in
             nssmdns4 = lib.mkForce false;
             nssmdns6 = lib.mkForce false;
           };
-          # Some nixpkgs units (Bazarr) have BindReadOnlyPaths=/run/nscd baked into
-          # their hardening config (upstream assumes nscd is always running). Create
-          # an empty target so the mount-namespace setup succeeds.
+          # The VPN-confined units (qBittorrent, slskd, the WireGuard exporter) have
+          # InaccessiblePaths=/run/nscd, which assumes nscd is running. Create an
+          # empty target so their mount-namespace setup succeeds.
           systemd.tmpfiles.rules = [ "d /run/nscd 0755 root root -" ];
 
           fileSystems."/mnt/hdd" = {
