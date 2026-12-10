@@ -4,13 +4,11 @@
     {
       lib,
       config,
-      pkgs,
+      options,
       ...
     }:
     let
-      # Holds the shared downloads/ and media/ trees.
-      dataRoot = "/mnt/hdd";
-
+      # All on the host (nixflix keeps the *arrs out of the VPN), on loopback.
       apps = {
         radarr = 7878;
         sonarr = 8989;
@@ -19,174 +17,111 @@
         bazarr = 6767;
         jellyseerr = 5055;
       };
+      secret = name: { _secret = config.age.secrets.${name}.path; };
 
-      # prowlarr and jellyseerr don't touch the filesystem, and their NixOS modules
-      # use DynamicUser so we can't extend their group membership without breaking
-      # the user declaration.
-      mediaApps = lib.removeAttrs apps [
-        "prowlarr"
-        "jellyseerr"
-      ];
+      # The login of every *arr's web UI.
+      arrConfig = name: {
+        apiKey = secret "${name}-api-key";
+        hostConfig = {
+          username = "afresquet";
+          password = secret "arr-password";
+        };
+      };
 
-      prowlarrUrl = "http://${config.vpn.address}:${toString apps.prowlarr}";
-
-      # Per-app exportarr config. The 4 *arr apps that store their API key in
-      # config.xml.
-      # TODO: bazarr — uses a different config format (YAML, not XML), so it
-      # needs its own key extractor before it can join arrExporters.
-      arrExporters = {
-        radarr = {
-          port = 9707;
-          configPath = "/var/lib/radarr/.config/Radarr/config.xml";
-          url = "http://127.0.0.1:${toString apps.radarr}";
-        };
-        sonarr = {
-          port = 9708;
-          configPath = "/var/lib/sonarr/.config/NzbDrone/config.xml";
-          url = "http://127.0.0.1:${toString apps.sonarr}";
-        };
-        lidarr = {
-          port = 9709;
-          configPath = "/var/lib/lidarr/.config/Lidarr/config.xml";
-          url = "http://127.0.0.1:${toString apps.lidarr}";
-        };
-        prowlarr = {
-          port = 9711;
-          configPath = "/var/lib/private/prowlarr/config.xml";
-          url = prowlarrUrl;
-        };
+      exporterPorts = {
+        radarr = 9707;
+        sonarr = 9708;
+        lidarr = 9709;
+        prowlarr = 9711;
       };
     in
     {
       imports = [
-        self.modules.nixos.podman
+        self.modules.nixos.nixflix
         self.modules.nixos.qbittorrent
-        self.modules.nixos.slskd
-        self.modules.nixos.vpn
-        self.modules.nixos.media-group
+        self.modules.nixos.jellyfin
         self.modules.nixos.caddy
         self.modules.nixos.dashboard
         self.modules.nixos.monitoring-options
       ];
 
-      systemd.tmpfiles.rules = [
-        "d ${dataRoot}/downloads             2775 root media -"
-        "d ${dataRoot}/downloads/torrents    2775 root media -"
-        "d ${dataRoot}/downloads/incomplete  2775 root media -"
-        "d ${dataRoot}/media                 2775 root media -"
-        "d ${dataRoot}/media/movies          2775 root media -"
-        "d ${dataRoot}/media/tv              2775 root media -"
-        "d ${dataRoot}/media/music           2775 root media -"
-      ];
+      age.secrets =
+        lib.genAttrs
+          [
+            "sonarr-api-key"
+            "radarr-api-key"
+            "lidarr-api-key"
+            "prowlarr-api-key"
+            "arr-password"
+            "rutracker-password"
+            "seerr-api-key"
+          ]
+          (name: {
+            file = ../../secrets/${name}.age;
+          });
 
-      services.radarr.enable = true;
-      services.sonarr.enable = true;
-
-      # Lidarr runs from the linuxserver/lidarr:nightly container (not the
-      # nixpkgs service) because plugin support — needed for Tubifarry, which
-      # registers slskd as a native Lidarr download client — only exists on the
-      # nightly branch. The data dir is reused as-is; the linuxserver image
-      # expects config.xml/lidarr.db directly under /config, which matches the
-      # /var/lib/lidarr/.config/Lidarr/ layout `services.lidarr` left behind.
-      # The lidarr user/group are still defined below (uid/gid 306, matching
-      # nixpkgs' static ids) so the existing files keep their owner without a
-      # recursive chown.
-      users.groups.lidarr.gid = 306;
-
-      # The *arr apps run on the host; Prowlarr lives in the VPN namespace and
-      # needs to reach them on the namespace's bridge side (192.168.15.5) to
-      # push indexer config. Open just those ports on the wg-br interface so we
-      # don't expose them anywhere else.
-      networking.firewall.interfaces."${config.vpn.namespace}-br".allowedTCPPorts = [
-        apps.lidarr
-        apps.radarr
-        apps.sonarr
-      ];
-      services.prowlarr.enable = true;
-      services.bazarr.enable = true;
-      services.seerr.enable = true;
-
-      virtualisation.oci-containers.containers.lidarr = {
-        image = "lscr.io/linuxserver/lidarr:nightly";
-        autoStart = true;
-        volumes = [
-          # Reuse the nixpkgs-lidarr data dir verbatim — linuxserver image
-          # expects config.xml/lidarr.db directly under /config, which is
-          # exactly the layout `services.lidarr` already produced.
-          "/var/lib/lidarr/.config/Lidarr:/config"
-          # Bind-mount the HDD at the same path the host sees so the
-          # absolute paths stored in lidarr.db (e.g. /mnt/hdd/media/music)
-          # still resolve from inside the container.
-          "${dataRoot}:${dataRoot}"
-          # Tubifarry's slskd download client reports paths as slskd sees
-          # them — `/downloads/<album>/<file>` — which is the path slskd's
-          # own container uses internally. Mount the same host dir at the
-          # same path inside Lidarr so those paths resolve directly, with
-          # no Lidarr Remote Path Mapping needed in the UI.
-          "${config.slskd.downloadsDir}:/downloads"
-        ];
-        environment = {
-          TZ = config.time.timeZone;
-          # Run as the existing nixpkgs lidarr user so /var/lib/lidarr's
-          # files (owned 306:306) stay readable/writable without chown.
-          # PGID is set to the *media* group (984), not lidarr (306):
-          # linuxserver's s6 entrypoint uses `s6-setuidgid` to drop to the
-          # PUID/PGID user, which *replaces* supplementary groups with the
-          # primary group only — `--group-add=984` was silently stripped,
-          # leaving lidarr unable to write to /mnt/hdd/downloads/soulseek.
-          # Making media the primary group gives lidarr group-write on
-          # everything in /mnt/hdd; /var/lib/lidarr files are owned 306:306
-          # but lidarr writes there as the owner anyway, so the gid shift
-          # doesn't break config access.
-          PUID = toString config.users.users.lidarr.uid;
-          PGID = toString config.users.groups.media.gid;
-          # 0002 = 2775 dirs / 0664 files — so other media-group consumers
-          # (Navidrome, etc.) can read what Lidarr writes into media/music.
-          UMASK = "0002";
+      nixflix = {
+        sonarr = {
+          enable = true;
+          config = arrConfig "sonarr";
         };
-        extraOptions = [
-          # Host network so Prowlarr (in the VPN namespace) can still push
-          # via 192.168.15.5:8686 over the wg-br interface, and so caddy /
-          # exportarr reach 127.0.0.1:8686 unchanged.
-          "--network=host"
-          "--cgroups=split"
-          # s6 (linuxserver's init) doesn't forward SIGTERM to Lidarr,
-          # so `systemctl restart` hangs ~90s until podman SIGKILLs the
-          # container. SIGINT propagates cleanly through s6 and .NET
-          # treats it as a graceful shutdown.
-          "--stop-signal=SIGINT"
-          "--stop-timeout=15"
-        ];
+        radarr = {
+          enable = true;
+          config = arrConfig "radarr";
+        };
+        lidarr = {
+          enable = true;
+          config = arrConfig "lidarr";
+        };
+        prowlarr = {
+          enable = true;
+          config = arrConfig "prowlarr" // {
+            indexers = [
+              {
+                name = "Nyaa.si";
+                prefer_magnet_links = true;
+                sort = 0;
+                type = 1;
+              }
+              {
+                name = "RuTracker.org";
+                username = "das313";
+                password = secret "rutracker-password";
+              }
+              { name = "The Pirate Bay"; }
+              { name = "YTS"; }
+            ];
+          };
+        };
+
+        seerr = {
+          enable = true;
+          apiKey = secret "seerr-api-key";
+          # Request in 1080p by default (the apps' built-in profile). Setting an
+          # instance replaces the one nixflix generates, so build on its default.
+          radarr = lib.mapAttrs (
+            _: i: i // { activeProfileName = "HD-1080p"; }
+          ) options.nixflix.seerr.radarr.default;
+          sonarr = lib.mapAttrs (
+            _: i: i // { activeProfileName = "HD-1080p"; }
+          ) options.nixflix.seerr.sonarr.default;
+        };
       };
 
-      users.users = lib.mkMerge [
-        (lib.mapAttrs (_: _: { extraGroups = [ "media" ]; }) mediaApps)
-        {
-          # services.lidarr.enable is no longer set (we run the nightly
-          # container instead), so the user it used to create must be declared
-          # explicitly. Same uid/home as nixpkgs used, so file ownership in
-          # /var/lib/lidarr stays valid.
-          lidarr = {
-            isSystemUser = true;
-            group = "lidarr";
-            uid = 306;
-            home = "/var/lib/lidarr";
-            description = "Lidarr daemon";
-          };
-        }
-      ];
+      # Bazarr has no nixflix module; it is set up in its UI.
+      services.bazarr.enable = true;
+      users.users.bazarr.extraGroups = [ "media" ];
+      systemd.services.bazarr = {
+        unitConfig.RequiresMountsFor = [ "/mnt/hdd" ];
+        # The library is shared through the media group, but the nixpkgs
+        # module pins umask 0022 (hence mkForce), which left the subtitles
+        # it writes 0644.
+        serviceConfig.UMask = lib.mkForce "0002";
+      };
 
-      reverseProxy.services = lib.mapAttrs (
-        name: port:
-        let
-          # prowlarr is in the VPN namespace, so caddy must reach it via the
-          # namespace's bridge IP rather than the host's 127.0.0.1.
-          upstreamHost = if name == "prowlarr" then config.vpn.address else "127.0.0.1";
-        in
-        {
-          upstream = "${upstreamHost}:${toString port}";
-        }
-      ) apps;
+      reverseProxy.services = lib.mapAttrs (_name: port: {
+        upstream = "127.0.0.1:${toString port}";
+      }) apps;
 
       dashboard.services =
         let
@@ -194,32 +129,26 @@
             radarr = {
               displayName = "Radarr";
               description = "Movies";
-              widgetType = "radarr";
             };
             sonarr = {
               displayName = "Sonarr";
               description = "TV shows";
-              widgetType = "sonarr";
             };
             lidarr = {
               displayName = "Lidarr";
               description = "Music";
-              widgetType = "lidarr";
             };
             bazarr = {
               displayName = "Bazarr";
               description = "Subtitles";
-              widgetType = "bazarr";
             };
             prowlarr = {
               displayName = "Prowlarr";
               description = "Indexer manager";
-              widgetType = "prowlarr";
             };
             jellyseerr = {
               displayName = "Jellyseerr";
               description = "Media requests";
-              widgetType = "jellyseerr";
             };
           };
         in
@@ -227,9 +156,6 @@
           name: port:
           let
             meta = appMeta.${name};
-            # Prowlarr is in the namespace, so homepage (on host) reaches it via
-            # the bridge IP. Everything else is a host service.
-            widgetHost = if name == "prowlarr" then config.vpn.address else "127.0.0.1";
           in
           {
             group = "Media";
@@ -237,115 +163,30 @@
             icon = "${name}.png";
             inherit (meta) description;
             widget = {
-              type = meta.widgetType;
-              url = "http://${widgetHost}:${toString port}";
+              type = name;
+              url = "http://127.0.0.1:${toString port}";
               key = "{{HOMEPAGE_VAR_${lib.toUpper name}_API_KEY}}";
             };
           }
         ) apps;
 
-      # All systemd.services in this module are merged here so the dotted form
-      # (foo.x = ...) and the dynamically-keyed mapAttrs' form can co-exist.
-      systemd.services = lib.mkMerge [
-        # The library is shared through the media group, but the nixpkgs
-        # modules pin umask 0022 (hence mkForce): Sonarr and Radarr created
-        # show and movie folders 0755, so Bazarr couldn't write subtitles
-        # into them (Errno 13). Group-writable instead, like Lidarr's UMASK.
-        (lib.genAttrs
-          [
-            "sonarr"
-            "radarr"
-            "bazarr"
-          ]
-          (_: {
-            unitConfig.RequiresMountsFor = [ dataRoot ];
-            serviceConfig.UMask = lib.mkForce "0002";
-          })
-        )
-        {
-          podman-lidarr.unitConfig.RequiresMountsFor = [ dataRoot ];
-          # Confine prowlarr (the only native service that touches public
-          # indexer sites) to the VPN namespace.
-          prowlarr.vpnConfinement = {
-            enable = true;
-            vpnNamespace = config.vpn.namespace;
-          };
-        }
-
-        # Per-app key extractors for exportarr. requiredBy = hard dep,
-        # RemainAfterExit defaults false → re-runs on each exporter start so a
-        # re-keyed config.xml gets picked up.
-        (lib.mapAttrs' (
-          appName: app:
-          let
-            extractor = pkgs.writeShellApplication {
-              name = "exportarr-${appName}-key";
-              runtimeInputs = [
-                pkgs.coreutils
-                pkgs.gnugrep
-              ];
-              text = ''
-                install -d -m 0700 /run/exportarr
-                for _ in $(seq 1 30); do
-                  grep -q '<ApiKey>' ${lib.escapeShellArg app.configPath} 2>/dev/null && break
-                  sleep 1
-                done
-                key=$(grep -oP '(?<=<ApiKey>)[^<]+' ${lib.escapeShellArg app.configPath} || true)
-                if [ -z "$key" ]; then
-                  echo "${appName} API key not found in ${app.configPath}" >&2
-                  exit 1
-                fi
-                umask 077
-                tmp=/run/exportarr/${appName}-key.tmp
-                printf '%s\n' "$key" > "$tmp"
-                mv -f "$tmp" /run/exportarr/${appName}-key
-              '';
-            };
-          in
-          lib.nameValuePair "exportarr-${appName}-key" {
-            description = "Extract API key for ${appName} exportarr";
-            requiredBy = [ "prometheus-exportarr-${appName}-exporter.service" ];
-            before = [ "prometheus-exportarr-${appName}-exporter.service" ];
-            # lidarr runs as a podman container (nightly branch for plugins),
-            # so the unit name is `podman-lidarr.service`, not `lidarr.service`.
-            after = [ (if appName == "lidarr" then "podman-lidarr.service" else "${appName}.service") ];
-            serviceConfig = {
-              Type = "oneshot";
-              ExecStart = lib.getExe extractor;
-            };
-          }
-        ) arrExporters)
-      ];
-
-      vpnNamespaces = {
-        ${config.vpn.namespace}.portMappings = [
-          {
-            from = apps.prowlarr;
-            to = apps.prowlarr;
-            protocol = "tcp";
-          }
-        ];
-      };
-
       # ─── Monitoring (exportarr) ───
-      # Per-app oneshots extract the API key from each *arr's config.xml at
-      # service start, dropping it into /run/exportarr/<app>-key. The exporter
-      # then loads it via systemd LoadCredential (apiKeyFile option). This avoids
-      # a secret-per-app in agenix — the *arr apps already manage their keys.
-
+      # The exporters read the same API keys nixflix sets.
+      # TODO: bazarr — exportarr supports it, but its key isn't declared.
       services.prometheus.exporters = lib.mapAttrs' (
-        appName: app:
-        lib.nameValuePair "exportarr-${appName}" {
+        name: port:
+        lib.nameValuePair "exportarr-${name}" {
           enable = true;
           listenAddress = "0.0.0.0";
-          inherit (app) port url;
-          apiKeyFile = "/run/exportarr/${appName}-key";
+          inherit port;
+          url = "http://127.0.0.1:${toString apps.${name}}";
+          apiKeyFile = config.age.secrets."${name}-api-key".path;
         }
-      ) arrExporters;
+      ) exporterPorts;
 
       monitoring.exporters = lib.mapAttrs' (
-        appName: app: lib.nameValuePair "exportarr-${appName}" { inherit (app) port; }
-      ) arrExporters;
+        name: port: lib.nameValuePair "exportarr-${name}" { inherit port; }
+      ) exporterPorts;
 
       # onedr0p/exportarr's bundled "all-in-one" dashboard for Prowlarr +
       # Radarr/Sonarr/Lidarr (Readarr and Sabnzbd panels stay empty: we don't

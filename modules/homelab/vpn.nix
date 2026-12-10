@@ -17,6 +17,7 @@
       imports = [
         inputs.agenix.nixosModules.default
         inputs.vpn-confinement.nixosModules.default
+        self.modules.nixos.nixflix
         self.modules.nixos.monitoring-options
       ];
 
@@ -25,7 +26,7 @@
       options.vpn = {
         namespace = lib.mkOption {
           type = lib.types.str;
-          default = "wg";
+          default = config.nixflix.vpn.namespace;
           readOnly = true;
         };
         address = lib.mkOption {
@@ -41,12 +42,15 @@
           # vpn-confinement reads the file at activation as root.
         };
 
-        vpnNamespaces.${cfg.namespace} = {
+        nixflix.vpn = {
           enable = true;
-          wireguardConfigFile = config.age.secrets.mullvad-wg.path;
-          allowedIngress = [
-            "127.0.0.1/32"
-          ];
+          wgConfFile = config.age.secrets.mullvad-wg.path;
+          # Only the host: Caddy, Homepage and the exporters reach the confined
+          # services through the bridge, nothing on the LAN does.
+          allowedIngress = [ "127.0.0.1/32" ];
+        };
+
+        vpnNamespaces.${cfg.namespace} = {
           portMappings = [
             # Expose the wireguard exporter on the host so the Mac can scrape it.
             # The exporter has to live inside the namespace because wg0 is here.
@@ -68,7 +72,7 @@
         };
 
         # The wireguard exporter has to see wg0, which only exists inside the
-        # namespace. Confine the systemd unit there — same trick prowlarr uses.
+        # namespace. Confine the systemd unit there, as nixflix does its services.
         systemd.services.prometheus-wireguard-exporter.vpnConfinement = {
           enable = true;
           vpnNamespace = cfg.namespace;
@@ -86,7 +90,7 @@
           vpn-handshake = {
             title = "VPN tunnel down";
             expr = "wireguard_latest_handshake_delay_seconds > 300";
-            description = "No WireGuard handshake with Mullvad for over 5 minutes: qBittorrent, Prowlarr and slskd are offline. Check `journalctl -u wg` on the Pi.";
+            description = "No WireGuard handshake with Mullvad for over 5 minutes: qBittorrent and slskd are offline. Check `journalctl -u wg` on the Pi.";
           };
           # The exporter lives in the namespace and stops with it.
           vpn-namespace = {

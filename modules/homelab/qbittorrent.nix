@@ -18,10 +18,9 @@ in
     let
       inherit (config.vpn) namespace;
 
-      # Config and state.
-      profileDir = "/mnt/hdd/qbittorrent";
-      downloadsDir = "/mnt/hdd/downloads/torrents";
-      webuiPort = 8080;
+      # nixflix's defaults: /var/lib/qBittorrent, port 8282, downloads under
+      # /mnt/hdd/downloads/torrent/<category>.
+      inherit (config.services.qbittorrent) profileDir webuiPort;
       # Peers, TCP and UDP.
       torrentingPort = 6881;
       exporterPort = 17871;
@@ -57,75 +56,59 @@ in
         '';
       };
 
-      # Only the host-side bridge IP (used by the host's Prometheus exporter and
-      # *arr apps), not the whole /24 that confined containers also share.
+      # Only the host-side bridge IP (used by the host's Prometheus exporter),
+      # not the whole /24 that confined containers also share.
       bridgeHost = "${config.vpnNamespaces.${namespace}.bridgeAddress}/32";
     in
     {
       imports = [
         inputs.agenix.nixosModules.default
+        self.modules.nixos.nixflix
         self.modules.nixos.vpn
-        self.modules.nixos.media-group
         self.modules.nixos.caddy
         self.modules.nixos.dashboard
         self.modules.nixos.monitoring-options
       ];
 
-      users.users.qbittorrent.extraGroups = [ "media" ];
-
-      age.secrets.qbittorrent-webuipw = {
-        file = ../../secrets/qbittorrent-webuipw.age;
-        owner = "qbittorrent";
-        group = "qbittorrent";
+      age.secrets = {
+        qbittorrent-webuipw = {
+          file = ../../secrets/qbittorrent-webuipw.age;
+          owner = "qbittorrent";
+        };
+        qbittorrent-password.file = ../../secrets/qbittorrent-password.age;
       };
 
-      systemd.tmpfiles.rules = [
-        "d ${profileDir} 0750 qbittorrent qbittorrent -"
+      systemd.services.qbittorrent.serviceConfig.ExecStartPre = lib.mkAfter [
+        (lib.getExe applyPasswordScript)
+        (lib.getExe applyInterfaceAddressScript)
       ];
 
-      systemd.services.qbittorrent = {
-        unitConfig.RequiresMountsFor = [ "/mnt/hdd" ];
-        serviceConfig = {
-          ExecStartPre = lib.mkAfter [
-            (lib.getExe applyPasswordScript)
-            (lib.getExe applyInterfaceAddressScript)
-          ];
-          # 0002 → new files are 0664 (group-writable), needed so users in `media`
-          # can create hardlinks to qBittorrent's downloads (kernel
-          # fs.protected_hardlinks denies link() when the caller can read but not
-          # write the source file).
-          UMask = "0002";
-        };
-        vpnConfinement = {
-          enable = true;
-          vpnNamespace = namespace;
-        };
-      };
-
-      services.qbittorrent = {
+      # Confined to the VPN namespace (nixflix.vpn), with group-writable
+      # downloads (UMask 0002) so the *arr apps can hardlink them.
+      nixflix.torrentClients.qbittorrent = {
         enable = true;
-        inherit profileDir webuiPort torrentingPort;
+        # What the *arr apps log in with.
+        password._secret = config.age.secrets.qbittorrent-password.path;
+        inherit torrentingPort;
         # The peer port lives inside the VPN namespace (opened there via
         # vpn.allowed{TCP,UDP}Ports); a hole in the host firewall would go unused.
         openFirewall = false;
         serverConfig = {
-          Preferences = {
-            "WebUI\\HostHeaderValidation" = false;
-            "Downloads\\SavePath" = "${downloadsDir}/";
-            "WebUI\\Username" = "admin";
-            "WebUI\\Password_PBKDF2" = ''"@ByteArray(PBKDF2_PLACEHOLDER)"'';
+          Preferences.WebUI = {
+            HostHeaderValidation = false;
+            Password_PBKDF2 = ''"@ByteArray(PBKDF2_PLACEHOLDER)"'';
             # Skip auth for the host-side wg bridge IP so the prometheus exporter
             # (running on the host) can scrape without credentials. The bridge
             # is internal-only — nothing on the LAN can reach it.
-            "WebUI\\AuthSubnetWhitelistEnabled" = true;
-            "WebUI\\AuthSubnetWhitelist" = bridgeHost;
+            AuthSubnetWhitelistEnabled = true;
+            AuthSubnetWhitelist = bridgeHost;
             # Caddy dials from the bridge address too, which would let everyone
             # it proxies for skip the login. As a trusted proxy its requests
             # are judged by the client address it forwards instead.
-            "WebUI\\ReverseProxySupportEnabled" = true;
-            "WebUI\\TrustedReverseProxiesList" = config.vpnNamespaces.${namespace}.bridgeAddress;
+            ReverseProxySupportEnabled = true;
+            TrustedReverseProxiesList = config.vpnNamespaces.${namespace}.bridgeAddress;
           };
-          BitTorrent = {
+          BitTorrent.Session = {
             # Stop seeding once either condition is met. Action = pause (not
             # remove): the *arr apps warn loudly if qBittorrent removes torrents
             # behind their back, because it desyncs their internal bookkeeping.
@@ -133,18 +116,18 @@ in
             # paused torrents via the qBittorrent API after a successful import.
             # Disk usage stays flat regardless because /downloads is hardlinked
             # into /media — both paths share the same inode.
-            "Session\\GlobalMaxRatio" = 1.0;
-            "Session\\GlobalMaxSeedingMinutes" = 2880; # 48 hours
-            "Session\\MaxRatioAction" = 0; # 0 = pause torrent (was 3 = remove + delete)
+            GlobalMaxRatio = 1.0;
+            GlobalMaxSeedingMinutes = 2880; # 48 hours
+            MaxRatioAction = 0; # 0 = pause torrent (was 3 = remove + delete)
             # Bind BitTorrent traffic to the WireGuard interface inside the VPN
             # namespace. Without all three, qBittorrent silently falls back to
             # binding nothing — and DHT/peer traffic never goes out through
             # Mullvad. The InterfaceAddress placeholder is substituted at
             # service start by applyInterfaceAddressScript (above), so rotating
             # WG keys / Mullvad servers no longer requires editing this file.
-            "Session\\Interface" = "wg0";
-            "Session\\InterfaceName" = "wg0";
-            "Session\\InterfaceAddress" = "WG_INTERFACE_ADDRESS_PLACEHOLDER";
+            Interface = "wg0";
+            InterfaceName = "wg0";
+            InterfaceAddress = "WG_INTERFACE_ADDRESS_PLACEHOLDER";
           };
         };
       };
@@ -153,7 +136,7 @@ in
         group = "Downloads";
         name = "qBittorrent";
         icon = "qbittorrent.png";
-        description = "Torrent client (Mullvad)";
+        description = "Torrent client";
         widget = {
           type = "qbittorrent";
           url = "http://${config.vpn.address}:${toString webuiPort}";
@@ -214,21 +197,12 @@ in
         json = "${pkgs.prometheus-qbittorrent-exporter.src}/grafana/dashboard.json";
       };
 
-      vpnNamespaces.${namespace} = {
-        portMappings = [
-          {
-            from = webuiPort;
-            to = webuiPort;
-            protocol = "tcp";
-          }
-        ];
-        # Accept inbound on the BT port via the WG interface so DHT replies
-        # (UDP) and any outbound-initiated peer connections aren't dropped by
-        # the namespace's default-DROP INPUT chain after conntrack expires.
-        vpn = {
-          allowedTCPPorts = [ torrentingPort ];
-          allowedUDPPorts = [ torrentingPort ];
-        };
+      # Accept inbound on the BT port via the WG interface so DHT replies
+      # (UDP) and any outbound-initiated peer connections aren't dropped by
+      # the namespace's default-DROP INPUT chain after conntrack expires.
+      nixflix.vpn = {
+        allowedTCPPorts = [ torrentingPort ];
+        allowedUDPPorts = [ torrentingPort ];
       };
     };
 }

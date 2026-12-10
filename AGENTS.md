@@ -179,9 +179,9 @@ which publishes a module for each platform it touches through flake-parts'
   `hyprland` imports the terminal, browser, lock screen, OSD, notification
   centre and clipboard history its keybinds drive; `waybar`
   imports `swaync` and `wlogout`, `swaync` imports `wlogout`; Pi services
-  import `caddy` and `dashboard` to contribute to them; qbittorrent, slskd,
-  arr and explo import `vpn` (they only ever run confined), explo imports
-  `slskd` and arr imports `qbittorrent`.
+  import `caddy` and `dashboard` to contribute to them; qbittorrent and
+  slskd import `vpn` (they only ever run confined), the media aspects
+  import `nixflix`, aurral imports `slskd` and arr imports `qbittorrent`.
 - **Compositor-specific parts** of a desktop tool are an integration (below)
   in `modules/desktop/hyprland/`, `<tool>-hyprland.nix`, so the tool works
   under any compositor and `hyprland` knows only what its keybinds launch.
@@ -317,6 +317,13 @@ is a one-file change on the Pi side. A dashboard is either a `json` path (a
 file under `monitoring/dashboards/`, or one in the exporter package's `src`
 so it matches the version that runs) or a grafana.com `id`; a new `id` needs
 `nix run .#update-pins` (ask the user) to pin its revision.
+
+The media stack (the *arr apps, qBittorrent, Jellyfin, Jellyseerr, Navidrome,
+slskd and the Mullvad namespace) runs through nixflix: those aspects import
+`self.modules.nixos.nixflix` and set their part of `nixflix.*`. Nixflix
+configures the apps through their APIs and deletes what isn't declared (root
+folders, download clients, indexers, notifications), so such settings belong
+in Nix, not the apps' UIs.
 
 Containers import `self.modules.nixos.podman`, which runs them under podman
 and auto-updates every one from its registry tag, so images must be fully

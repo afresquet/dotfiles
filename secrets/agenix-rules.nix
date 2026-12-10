@@ -64,11 +64,6 @@ in
     keys.homeServer
     keys.homeServerHost
   ];
-  "explo-env.age".publicKeys = [
-    keys.afresquet
-    keys.homeServer
-    keys.homeServerHost
-  ];
   # Attic's JWT signing key: ATTIC_SERVER_TOKEN_RS256_SECRET_BASE64= line.
   "attic-server.age".publicKeys = [
     keys.afresquet
@@ -114,3 +109,46 @@ in
     keys.alvarosMacMiniHost
   ];
 }
+# The media stack's credentials, for nixflix (modules/homelab/nixflix.nix),
+# which configures every app from them. One raw value per file, no trailing
+# newline needed. The *arr, Seerr and slskd API keys keep the values the apps
+# already use (Homepage's widgets hold copies); the Jellyfin key is
+# new (`openssl rand -hex 16`).
+// builtins.listToAttrs (
+  map
+    (name: {
+      name = "${name}.age";
+      value.publicKeys = [
+        keys.afresquet
+        keys.homeServer
+        keys.homeServerHost
+      ];
+    })
+    [
+      "sonarr-api-key"
+      "radarr-api-key"
+      "lidarr-api-key"
+      "prowlarr-api-key"
+      # The *arr apps' login (user afresquet), shared by all four.
+      "arr-password"
+      # Prowlarr's RuTracker.org account (user das313).
+      "rutracker-password"
+      # The WebUI password in plain text, which the *arr apps log in with;
+      # qbittorrent-webuipw holds its PBKDF2 hash for qBittorrent itself.
+      "qbittorrent-password"
+      "jellyfin-api-key"
+      # Alvaro's Jellyfin login, which nixflix and Seerr administer it with.
+      "jellyfin-admin-password"
+      "seerr-api-key"
+      # slskd's web login (user afresquet) and its API key.
+      "slskd-password"
+      "slskd-api-key"
+      # The Soulseek network account (user valaxor).
+      "soulseek-password"
+      # Navidrome's admin login (user afresquet).
+      "navidrome-password"
+      # Aurral's API key (32+ characters) and admin login (user afresquet).
+      "aurral-api-key"
+      "aurral-password"
+    ]
+)

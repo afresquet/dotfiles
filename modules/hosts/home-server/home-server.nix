@@ -33,7 +33,7 @@ in
             navidrome
             git-server
             slskd
-            explo
+            aurral
             jellyfin
             attic
             obsidian-livesync
@@ -43,6 +43,18 @@ in
 
           networking.hostName = "Home-Server";
           system.primaryUser = "pi";
+
+          assertions =
+            let
+              stableSlskd =
+                inputs.nixos-raspberrypi.inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system}.slskd;
+            in
+            [
+              {
+                assertion = lib.versionOlder stableSlskd.version "0.26";
+                message = "home-server: stable nixpkgs now has slskd ${stableSlskd.version}, which reads the 0.26 database; drop slskd from the unstable overlay in modules/hosts/home-server/home-server.nix";
+              }
+            ];
 
           agentTelegram.secretFile = ../../../secrets/agent-telegram-home-server.age;
           # The harvest project (fresquet-harvest-system), substituted by the Mac
@@ -87,7 +99,10 @@ in
             # `nixpkgs` input instead. Not safe to drop until stable catches up: these
             # apps migrate their databases forward, and going back to stable's older
             # versions would downgrade them. pihole-exporter is here for 1.3's fix
-            # of scrapes that stall after one times out (stable has 1.2).
+            # of scrapes that stall after one times out (stable has 1.2). Nixflix
+            # targets unstable and wants Lidarr 3.1.6+ (stable has 3.1.0) and Aurral
+            # 3.1+ (stable has 2.10); slskd's database is 0.26's, which stable's
+            # 0.24 can't read.
             (
               final: _:
               let
@@ -98,11 +113,14 @@ in
                   bazarr
                   grafana-alloy
                   jellyfin
+                  lidarr
+                  aurral
                   prometheus-pihole-exporter
                   prowlarr
                   qbittorrent-nox
                   radarr
                   seerr
+                  slskd
                   sonarr
                   ;
               }
@@ -179,7 +197,7 @@ in
 
           # Disable the system-wide NSS cache daemon (nsncd). It runs in the host's
           # network namespace and resolves all NSS lookups via the host's resolv.conf,
-          # which means services inside the VPN namespace (Prowlarr, FlareSolverr) end
+          # which means services inside the VPN namespace (qBittorrent, slskd) end
           # up using the ISP's DNS (Livebox) and inheriting its torrent-site DNS
           # poisoning. Without nscd, each process does its own NSS lookups in its own
           # network namespace.
@@ -191,7 +209,7 @@ in
             nssmdns4 = lib.mkForce false;
             nssmdns6 = lib.mkForce false;
           };
-          # Several *arr systemd units have BindReadOnlyPaths=/run/nscd baked into
+          # Some nixpkgs units (Bazarr) have BindReadOnlyPaths=/run/nscd baked into
           # their hardening config (upstream assumes nscd is always running). Create
           # an empty target so the mount-namespace setup succeeds.
           systemd.tmpfiles.rules = [ "d /run/nscd 0755 root root -" ];

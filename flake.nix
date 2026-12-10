@@ -45,6 +45,14 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     vpn-confinement.url = "github:Maroka-chan/VPN-Confinement";
+    nixflix = {
+      url = "github:kiriwalawren/nixflix";
+      inputs = {
+        nixpkgs.follows = "nixpkgs";
+        # The same path module as ours, so importing both evaluates it once.
+        vpn-confinement.follows = "vpn-confinement";
+      };
+    };
     hunk = {
       url = "github:modem-dev/hunk";
       inputs = {

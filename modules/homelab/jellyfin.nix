@@ -1,25 +1,50 @@
 { self, ... }:
 {
   flake.modules.nixos.jellyfin =
-    _:
+    { config, ... }:
     let
-      # Fixed: services.jellyfin has no port option.
+      # Fixed: Jellyfin takes its port from its own network.xml.
       port = 8096;
     in
     {
       imports = [
-        self.modules.nixos.media-group
+        self.modules.nixos.nixflix
         self.modules.nixos.caddy
         self.modules.nixos.dashboard
       ];
 
-      users.users.jellyfin.extraGroups = [ "media" ];
+      age.secrets = {
+        jellyfin-api-key.file = ../../secrets/jellyfin-api-key.age;
+        jellyfin-admin-password.file = ../../secrets/jellyfin-admin-password.age;
+      };
 
-      systemd.services.jellyfin.unitConfig.RequiresMountsFor = [ "/mnt/hdd" ];
-
-      services.jellyfin = {
+      # Libraries are derived from the enabled *arr apps (Shows, Movies,
+      # Music), on the same folders as before. Plugins stay managed in the UI:
+      # nixflix only removes the ones it installed.
+      nixflix.jellyfin = {
         enable = true;
+        # The key nixflix's own setup services use, stored as "nixflix";
+        # Homepage keeps its own.
+        apiKey._secret = config.age.secrets.jellyfin-api-key.path;
+        # The admin nixflix and Seerr log in with. Mutable (the default): an
+        # existing user is left alone, only created when missing. Undeclared
+        # users are kept as they are.
+        users.Alvaro = {
+          policy.isAdministrator = true;
+          password._secret = config.age.secrets.jellyfin-admin-password.path;
+        };
+        # The Apple TV and phones use it straight over the LAN, not only
+        # through Caddy. nixflix writes network.xml on every start, binding
+        # to localhost unless told otherwise.
         openFirewall = true;
+        network = {
+          localNetworkAddresses = [ ];
+          knownProxies = [ "127.0.0.1" ];
+        };
+        libraries.Books = {
+          collectionType = "books";
+          paths = [ "${config.nixflix.mediaDir}/books" ];
+        };
       };
 
       reverseProxy.services.jellyfin = {

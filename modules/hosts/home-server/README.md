@@ -39,8 +39,16 @@ agenix -e <name>.age
 | `pihole-webpassword.age`        | `FTLCONF_webserver_api_password=YOUR_PASSWORD`             |
 | `qbittorrent-webuipw.age`       | the PBKDF2 hash *only* (see qBittorrent section below)     |
 | `mullvad-wg.age`                | full Mullvad WireGuard config (`[Interface]` + `[Peer]`). **Override `DNS = 10.64.0.1` with `DNS = 1.1.1.1`** — Mullvad's own DNS sinkholes torrent indexers to `127.0.0.1`. See VPN namespace section below. |
-| `explo-env.age`                 | `KEY=value` env for the Explo container (see §12). Ships with placeholder values that prevent Explo from doing anything useful until you `agenix -e` it. |
+| `aurral-api-key.age`, `aurral-password.age` | Aurral's API key (any random string of 32+ characters) and its admin password (§10) |
 | `cloudflare-dns.age`             | `CLOUDFLARE_DNS_API_TOKEN=...`: a Cloudflare API token with Zone → DNS → Edit on `afresquet.com`, for the `*.home.afresquet.com` certificate (DNS challenge, so nothing is exposed publicly). |
+| `sonarr-api-key.age`, `radarr-api-key.age`, `lidarr-api-key.age`, `prowlarr-api-key.age`, `seerr-api-key.age` | any random string per app (`random chars --length 32`): nixflix sets it as the app's API key, and Homepage (`homepage-api-keys.age`) and the exporters must use the same |
+| `arr-password.age`              | the *arr apps' login password (user `afresquet`)           |
+| `rutracker-password.age`        | Prowlarr's RuTracker.org password (user `das313`)          |
+| `qbittorrent-password.age`      | the qBittorrent WebUI password in plain text, which the *arr apps log in with |
+| `jellyfin-api-key.age`          | a key of nixflix's own, any random string                |
+| `jellyfin-admin-password.age`   | Alvaro's Jellyfin password                                 |
+| `navidrome-password.age`        | Navidrome's admin password (user `afresquet`)              |
+| `slskd-password.age`, `slskd-api-key.age`, `soulseek-password.age` | slskd's web password, its API key (any random string), the Soulseek account's password (§11) |
 
 After creating any new `.age` file: `git add` it so the flake can see it, then
 `nixos-rebuild switch`.
@@ -116,7 +124,7 @@ ever wipe `qbittorrent-webuipw.age`):
 4. Read the resulting PBKDF2 hash from the on-disk config:
 
    ```sh
-   sudo grep 'Password_PBKDF2' /mnt/hdd/qbittorrent/qBittorrent/config/qBittorrent.conf
+   sudo grep 'Password_PBKDF2' /var/lib/qBittorrent/qBittorrent/config/qBittorrent.conf
    ```
 
    You'll see something like:
@@ -142,98 +150,62 @@ trusted reverse proxy, so qBittorrent judges those requests by the client's
 address. Only what dials it straight from the host over the VPN bridge (the
 Prometheus exporter, the *arr apps) skips it.
 
-## 7. Jellyfin
+## 7. The media stack (nixflix)
 
-URL: `https://jellyfin.home.afresquet.com/` (or `http://<lan-ip>:8096/` for casting from
-TVs / phones on the LAN).
+Sonarr, Radarr, Lidarr, Prowlarr, qBittorrent, Jellyfin, Jellyseerr, Navidrome
+and slskd run through [nixflix](https://github.com/kiriwalawren/nixflix)
+(`modules/homelab/nixflix.nix` and the aspects that enable its parts). Its
+setup units (`sonarr-rootfolders`, `prowlarr-indexers`, `jellyfin-libraries`,
+...) configure each app through its API on every start, from the Nix config:
 
-1. First-run wizard: pick language, create admin user.
-2. Dashboard → **Libraries → Add Media Library**, one for each type:
+- logins and API keys (the secrets in §1),
+- root folders (`/mnt/hdd/media/{tv,movies,music}`), the qBittorrent download
+  client (category `sonarr` / `radarr` / `lidarr` / `prowlarr`, saving under
+  `/mnt/hdd/downloads/torrent/<category>`), media management, delay profiles,
+- Prowlarr's indexers (`modules/homelab/arr.nix`) and its apps,
+- Jellyfin's libraries (Shows, Movies, Music, Books) and admin user,
+- Jellyseerr's Jellyfin, Sonarr and Radarr connections (requesting in
+  HD-1080p).
 
-   | Display name | Content type | Folder                    |
-   |--------------|--------------|---------------------------|
-   | Movies       | Movies       | `/mnt/hdd/media/movies`   |
-   | TV           | Shows        | `/mnt/hdd/media/tv`       |
-   | Music        | Music        | `/mnt/hdd/media/music`    |
+**It is authoritative.** A root folder, download client, indexer, Prowlarr
+app, delay profile or *Connect* notification added in a UI and missing from
+the Nix config is deleted on the next start: add it in Nix instead. Quality
+profiles, the rest of the settings and the libraries' contents stay the
+apps' own.
 
-3. For each library: **Advanced → ☑ Enable Real-time Monitoring** so new files
-   from Sonarr/Radarr/etc. show up within seconds rather than waiting for the
-   hourly scan.
+| App        | URL                                        |
+|------------|--------------------------------------------|
+| Sonarr     | `https://sonarr.home.afresquet.com/`       |
+| Radarr     | `https://radarr.home.afresquet.com/`       |
+| Lidarr     | `https://lidarr.home.afresquet.com/`       |
+| Prowlarr   | `https://prowlarr.home.afresquet.com/`     |
+| Jellyfin   | `https://jellyfin.home.afresquet.com/` (or `http://<lan-ip>:8096/` for TVs and phones on the LAN) |
+| Jellyseerr | `https://jellyseerr.home.afresquet.com/`   |
 
-## 8. Prowlarr
+The *arr apps log in as `afresquet` with `arr-password`. A setup unit that
+fails shows in `systemctl --failed`; its journal says which API call.
 
-URL: `https://prowlarr.home.afresquet.com/`
+Jellyfin users other than the admin (and their passwords) are managed in its
+UI; nixflix only creates declared users that are missing. Plugins too: it
+removes only the ones it installed itself.
 
-1. First-run: create user/password.
-2. **Indexers → +** → add the trackers you want (1337x, EZTV, YTS, etc.).
-   Click **Test** before saving.
-3. **Settings → Apps → +** → add each *arr Prowlarr should sync indexers to.
-   *Prowlarr lives in the wg namespace and the *arr apps run on the host*, so
-   Prowlarr must reach them via the namespace's host-side bridge IP
-   `192.168.15.5`:
+### Request loop
 
-   | App     | App URL                       | Use *arr's API key from |
-   |---------|-------------------------------|-------------------------|
-   | Sonarr  | `http://192.168.15.5:8989`    | Sonarr → Settings → General → Security |
-   | Radarr  | `http://192.168.15.5:7878`    | same path in Radarr |
-   | Lidarr  | `http://192.168.15.5:8686`    | same path in Lidarr |
-
-   For all of them, **Prowlarr Server** = `http://192.168.15.1:9696` — that's
-   the URL the *arrs on the host use to call back into Prowlarr (host →
-   namespace via the bridge's namespace-side IP).
-
-## 9. Sonarr / Radarr / Lidarr
-
-Each has its own UI:
-
-| App     | URL                            | Root folder              |
-|---------|--------------------------------|--------------------------|
-| Sonarr  | `https://sonarr.home.afresquet.com/`   | `/mnt/hdd/media/tv`      |
-| Radarr  | `https://radarr.home.afresquet.com/`   | `/mnt/hdd/media/movies`  |
-| Lidarr  | `https://lidarr.home.afresquet.com/`   | `/mnt/hdd/media/music`   |
-
-For **each** app:
-
-1. First-run: create user/password.
-2. **Settings → Media Management → Root Folders → +** → add the path from the
-   table above.
-3. **Settings → Media Management** → toggle **Show Advanced** at the top → verify
-   **Use Hardlinks instead of Copy** is checked. (Should be on by default; if
-   it's off, hardlinks fall back to copies and disk usage doubles.)
-4. **Settings → Download Clients → + → qBittorrent**:
-   - Host `192.168.15.1` (not `127.0.0.1` — qBittorrent lives in the wg
-     namespace; the host reaches it via the namespace-side bridge IP)
-   - Port `8080`
-   - Username / Password: the qBittorrent admin credentials from agenix
-   - Category: `sonarr` / `radarr` / `lidarr` respectively (the app
-     auto-creates the category in qBittorrent)
-   - **☑ Remove Completed Downloads** (advanced) — let *arr clean up paused
-     torrents via the qBittorrent API after import, rather than qBittorrent
-     auto-removing them. Prevents the "qBittorrent is configured to remove
-     torrents…" health-check warning.
-5. **Settings → Indexers** — should auto-populate from Prowlarr's sync. If not,
-   trigger a manual sync from the Prowlarr → Apps page.
-
-### Recovery: lost a Sonarr/Radarr password
-
-```sh
-sudo systemctl stop sonarr.service   # or radarr, lidarr
-sudo sed -i 's|<AuthenticationMethod>.*</AuthenticationMethod>|<AuthenticationMethod>None</AuthenticationMethod>|' \
-  /var/lib/sonarr/.config/NzbDrone/config.xml
-sudo systemctl start sonarr.service
+```
+Jellyseerr → Sonarr/Radarr → Prowlarr → indexer → qBittorrent
+  → /mnt/hdd/downloads/torrent/<category> → *arr hardlinks to /mnt/hdd/media/...
+  → Jellyfin picks up via real-time monitoring
 ```
 
-Then hit the URL, get into the unauthenticated UI, set a new password under
-Settings → General → Security, flip Authentication back to **Forms**.
-
-## 10. Bazarr
+## 8. Bazarr
 
 URL: `https://bazarr.home.afresquet.com/`
 
+Not part of nixflix, so configured in its UI.
+
 1. Default login: `admin` / `admin` — **change immediately** in
    Settings → General.
-2. **Settings → Sonarr** → enable → URL `http://127.0.0.1:8989`, paste Sonarr's
-   API key.
+2. **Settings → Sonarr** → enable → URL `http://127.0.0.1:8989`, paste Sonarr's API key.
 3. **Settings → Radarr** → enable → URL `http://127.0.0.1:7878`, paste Radarr's
    API key.
 4. **Settings → Languages**: pick the subtitle languages you want and the
@@ -241,214 +213,57 @@ URL: `https://bazarr.home.afresquet.com/`
 5. **Settings → Providers**: add OpenSubtitles, Subscene, etc. (some need
    accounts).
 
-## 11. Navidrome
+## 9. Navidrome
 
 URL: `https://navidrome.home.afresquet.com/`
 
-Subsonic-compatible streaming server pointed at `/mnt/hdd/media/music`. Runs as
-the native `navidrome` user (added to the `media` group for read access).
+Subsonic-compatible streaming server on Lidarr's root folder,
+`/mnt/hdd/media/music`, through nixflix. The admin, `afresquet`, logs in with
+`navidrome-password` (only set when nixflix has to create the user). The
+scanner picks new files up by itself; watch it with
+`journalctl -u navidrome -f`.
 
-1. First-run: create an admin user (Navidrome stores accounts in
-   `/var/lib/navidrome/navidrome.db`).
-2. The scanner picks up `/mnt/hdd/media/music` automatically — initial scan
-   takes a while if the library is large. Watch progress under **Settings →
-   About → Server Status** or via `journalctl -u navidrome -f`.
-3. Optional: **Settings → Personal → Last.fm** to scrobble plays.
-4. Subsonic clients (DSub, play:Sub, Symfonium, Substreamer, Tempo, etc.):
-   server `https://navidrome.home.afresquet.com`, your admin credentials.
+Subsonic clients (DSub, play:Sub, Symfonium, Substreamer, Tempo, etc.):
+server `https://navidrome.home.afresquet.com`, your admin credentials.
 
-## 12. Explo
+## 10. Aurral
 
-URL: `https://explo.home.afresquet.com/`
+URL: `https://aurral.home.afresquet.com/`
 
-ListenBrainz-driven music auto-discovery — Explo pulls Weekly Exploration /
-Weekly Jams / Daily Jams from your ListenBrainz account, has **slskd**
-download the matching tracks from Soulseek, moves them into a Navidrome
-subfolder, and creates the playlist via Subsonic API.
+Music discovery and requests, through nixflix (`modules/homelab/aurral.nix`).
+Nixflix wires it to Prowlarr and slskd, creates the admin login (`afresquet`,
+`aurral-password`) and adds its library, `/mnt/hdd/media/aurral/`, to
+Navidrome and Jellyfin. Aurral owns that folder (it renames and deletes what
+is in it), which is why it is apart from Lidarr's `/mnt/hdd/media/music/`.
 
-Depends on §11 (Navidrome) and §13 (slskd) being set up first — Explo logs
-into Navidrome with admin credentials and into slskd with an API key. Tracks
-land at `/mnt/hdd/media/music/explo/<playlist>/`, which sits under
-Navidrome's `MusicFolder` so the next scan picks them up.
+Set up in its UI, once: the discovery sources (connect ListenBrainz with your
+username and token) and the Flows, scheduled playlists that download their own
+tracks through slskd and rotate.
 
-### Bootstrap
-
-1. **Prereqs:**
-   - A ListenBrainz account **with enough scrobbling history that the
-     collaborative-filtering engine has produced recommendations for you** —
-     this is the most-likely source of "Explo ran but did nothing." If you
-     fetched recommendations and the logs say
-     `prefetch: fetched tracks ... count=0` for every playlist, ListenBrainz
-     hasn't generated anything for the user yet. The fastest fix is
-     **Settings → Import on listenbrainz.org → Import from Last.fm** to
-     backfill historical scrobbles; the recommendation engine reprocesses
-     within a few hours and `count` flips non-zero. Otherwise you wait days
-     to weeks while Navidrome/Jellyfin scrobble forward.
-   - Navidrome admin user already created (§11).
-   - slskd running with a Soulseek login configured *and* an `explo` API key
-     in `slskd.yml` (§13).
-
-2. **Fill in the env secret** — the module ships an encrypted placeholder so
-   the flake evaluates; the placeholder values prevent Explo from doing
-   anything useful, by design:
-
-   ```sh
-   agenix -e ~/dotfiles/secrets/explo-env.age
-   ```
-
-   Replace each `__FILL_IN__` with the real value:
-
-   ```
-   LISTENBRAINZ_USER=<your-listenbrainz-username>
-   SYSTEM_USERNAME=<navidrome-admin-username>
-   SYSTEM_PASSWORD=<navidrome-admin-password>
-   SLSKD_API_KEY=<slskd-api-key from §13>
-   UI_USERNAME=<web-ui-login>
-   UI_PASSWORD=<web-ui-password>
-   ```
-
-3. `nixos-rebuild switch && sudo systemctl restart podman-explo.service`.
-
-### First-run UI walkthrough
-
-1. Visit `https://explo.home.afresquet.com/` and log in with the `UI_USERNAME` /
-   `UI_PASSWORD` from the env secret.
-2. **Schedules** tab: confirm or tweak when each playlist runs (Weekly
-   Exploration defaults to Tuesday 00:15, Weekly Jams to Monday 00:30, Daily
-   Jams to 01:15 daily — all in the timezone Explo's container sees, which
-   is `Europe/Madrid` here).
-3. **Run now** on Weekly Exploration to verify the loop end-to-end — Explo
-   should download tracks, trigger a Navidrome scan, and create a
-   `Weekly-Exploration-<year>-Week<n>` playlist visible in Navidrome.
-
-### Notes
-
-- Explo's downloaded files live at `/mnt/hdd/media/music/explo/`. They're
-  owned `root:media` (setgid on the parent dir keeps the group), readable by
-  Navidrome through its `media` group membership.
-- slskd actually fetches the files; Explo moves them out of
-  `/mnt/hdd/downloads/soulseek` (slskd's HDD-backed staging dir) into the
-  music tree via the `/slskd` bind mount (`MIGRATE_DOWNLOADS=true`). If a
-  download stalls or a track can't be found, Explo skips it — check
-  `journalctl -u podman-explo.service` and `journalctl -u podman-slskd.service`
-  if a playlist comes back short.
-- Empty playlists usually mean ListenBrainz has nothing for the user yet —
-  see the prereq above. The container is fine; the engine just has no data.
-- Hard reset: `sudo rm -rf /var/lib/explo/config/*` wipes the playlist cache,
-  so the next run re-downloads.
-
-## 13. slskd
+## 11. slskd
 
 URL: `https://slskd.home.afresquet.com/`
 
-Soulseek client used as Explo's download backend (§12) and reachable manually
-for ad-hoc searches. Runs in the **wg VPN namespace** alongside qBittorrent
-and Prowlarr, so peer traffic exits via Mullvad. Same Mullvad caveat applies
-as for torrenting: no inbound port forwarding, so peer connectivity is
-outbound-initiated only — fewer peers, but transfers still work.
+Soulseek client used as Aurral's download backend (§10) and reachable manually
+for ad-hoc searches, through nixflix. Runs in the **wg VPN namespace** with the
+rest of the downloads, so peer traffic exits via Mullvad. Same Mullvad caveat
+applies as for torrenting: no inbound port forwarding, so peer connectivity
+is outbound-initiated only — fewer peers, but transfers still work.
 
-State splits in two: config / database / logs go in `/var/lib/slskd/` (on
-the NVMe), actual downloads land in `/mnt/hdd/downloads/soulseek/` and
-incompletes in `/mnt/hdd/downloads/soulseek-incomplete/` (both on the HDD,
-owned `root:media 2775` — same shape as qBittorrent's download dir). The
-slskd module sets `SLSKD_DOWNLOADS_DIR=/downloads` and
-`SLSKD_INCOMPLETE_DIR=/incomplete` so those overrides win over anything the
-YAML says.
-
-### Bootstrap
-
-1. **Create a Soulseek account** at <https://www.slsknet.org/> ("register"
-   link). Check the email confirmation — the login won't work until you
-   verify. These credentials are separate from slskd's own web UI password.
-
-2. **Edit `slskd.yml`.** Despite what slskd's web UI implies, there are no
-   "Options → Soulseek" or "Options → API Keys" tabs — every meaningful
-   credential lives in `/var/lib/slskd/slskd.yml`. Two ways to edit:
-
-   - **Web UI:** top-right **System** (gear icon) → **Options** opens a YAML
-     editor in the browser. We pass `SLSKD_REMOTE_CONFIGURATION=true` so it
-     can write back to disk.
-   - **On the Pi:** `sudo $EDITOR /var/lib/slskd/slskd.yml`.
-
-   The shipped file is entirely commented-out examples. **Do not uncomment
-   blocks wholesale** — many of them contain literal `<placeholder>` strings
-   (e.g. `<CIDR to blacklist, e.g. 255.255.255.255/32>`) that fail validation
-   and cause slskd to reject the whole config with
-   `Options (re)configuration rejected`. Add only real values.
-
-   Minimum block to append:
-
-   ```yaml
-   soulseek:
-     username: <slsknet-username>
-     password: <slsknet-password>
-
-   web:
-     authentication:
-       username: slskd                # change if you want, default is fine
-       password: <new-web-ui-password>
-       api_keys:
-         explo:
-           key: <16-255 char string, e.g. `openssl rand -hex 32`>
-           role: readwrite
-   ```
-
-   Save. slskd watches the file (`Options changed, restarting (re)connection
-   process` in the journal) and reconnects within a second. The header
-   banner flips to "Connected" once the Soulseek login goes through.
-
-3. **Paste the API key** from the `explo:` entry into `explo-env.age`
-   (`SLSKD_API_KEY=`, §12 step 2).
-
-4. *(Optional)* **Share music back.** Soulseek etiquette is to upload some
-   of your library in return. Add a read-only bind to
-   `modules/homelab/slskd.nix` (e.g.
-   `"/mnt/hdd/media/music:/music:ro"`) and add `/music` under
-   `shares.directories` in `slskd.yml`. Skip if you'd rather lurk.
-
-### Notes
-
-- The web UI is reverse-proxied via caddy → `192.168.15.1:5030` (namespace
-  bridge), so `https://slskd.home.afresquet.com/` works from any tailnet client even
-  though slskd itself is namespaced.
-- Don't override `directories.downloads` / `directories.incomplete` in
-  `slskd.yml` — env vars from the module take precedence, and you'd be
-  editing dead config.
-- Inbound Soulseek peer port `50300` is open on `wg0` (declared via
-  `vpnNamespaces.<ns>.vpn.allowedTCPPorts`), but Mullvad swallows inbound — see
-  the VPN namespace section for why that's expected.
-- Default web UI creds are `slskd` / `slskd`. Change them in `slskd.yml`
-  before exposing this anywhere beyond the tailnet; everything in
-  `web.authentication.password` is stored **plaintext**.
-
-## 14. Jellyseerr
-
-URL: `https://jellyseerr.home.afresquet.com/`
-
-1. First-run: **Sign in with Jellyfin** → enter
-   - Jellyfin URL: `http://127.0.0.1:8096`
-   - Username + password: your Jellyfin admin (not a separate Jellyseerr account)
-2. **Sync Libraries**: pick all three (Movies, TV, Music).
-3. **Settings → Services → Sonarr → +**:
-   - Hostname `127.0.0.1`, port `8989`, paste Sonarr's API key
-   - Default Quality Profile and Root Folder (`/mnt/hdd/media/tv`)
-4. **Settings → Services → Radarr → +**: same with port `7878`, root folder
-   `/mnt/hdd/media/movies`.
-
-After this the request loop works end-to-end:
-
-```
-Jellyseerr → Sonarr/Radarr → Prowlarr → indexer → qBittorrent
-  → /mnt/hdd/downloads/torrents → *arr hardlinks to /mnt/hdd/media/...
-  → Jellyfin picks up via real-time monitoring
-```
+Everything is declared in `modules/homelab/slskd.nix`: the Soulseek account
+(`valaxor`, `soulseek-password`), the web login (`afresquet`,
+`slskd-password`) and the API key Aurral uses (`slskd-api-key`). It shares the music library. State is
+in `/var/lib/slskd/`, downloads in `/mnt/hdd/downloads/slskd/complete/` and
+`/mnt/hdd/downloads/slskd/incomplete/`.
 
 ## VPN namespace (Mullvad WireGuard via `vpn-confinement`)
 
-qBittorrent, Prowlarr and slskd run inside a Linux network namespace named
-`wg` whose only egress is a Mullvad WireGuard tunnel. Tailscale, caddy,
-Pi-hole, Home Assistant, Jellyfin, and the *arr orchestrators all run in the
-default (host) namespace and are unaffected.
+qBittorrent and slskd (nixflix confines its download clients) run inside a
+Linux network namespace named `wg` whose only egress is a Mullvad WireGuard
+tunnel. Everything else, the *arr apps and Prowlarr included (nixflix's
+default, as TRaSH recommends), runs in the default (host) namespace and is
+unaffected. Prowlarr reaches the indexer sites through Pi-hole, whose
+upstream is 1.1.1.1, so the ISP's DNS poisoning doesn't apply.
 
 The namespace has its own iptables (default-DROP INPUT, kill switch — if the
 tunnel drops, namespaced services lose internet rather than leaking through
@@ -465,10 +280,9 @@ default and `wg` namespaces, with these well-known addresses:
 
 | From → To                                              | Use                       |
 |--------------------------------------------------------|---------------------------|
-| Host service → namespaced service (Prowlarr, qBittorrent, slskd) | `192.168.15.1:<port>` |
-| Namespaced service → host service (the *arr apps)      | `192.168.15.5:<port>`     |
-| Within the same namespace (e.g. Prowlarr → qBittorrent) | `127.0.0.1:<port>`        |
-| Within the host (e.g. Bazarr → Sonarr)                 | `127.0.0.1:<port>`        |
+| Host service → namespaced service (e.g. Sonarr → qBittorrent) | `192.168.15.1:<port>` |
+| Namespaced service → host service (only replies get out) | `192.168.15.5:<port>` |
+| Within the host (e.g. Prowlarr → Sonarr)               | `127.0.0.1:<port>`        |
 
 Whenever a service refuses connections with "Connection refused (localhost:X)",
 think about which side of the namespace each end of the connection lives on.
@@ -491,7 +305,7 @@ nsncd daemon, which resolves using the host's resolv.conf (the Livebox, which
 ISP-poisons torrent sites). Disabling nscd makes each process do its own NSS
 lookups in its own namespace.
 
-The upstream NixOS *arr modules still have `InaccessiblePaths=/run/nscd` and
+The upstream NixOS modules of some services (Bazarr) still have `InaccessiblePaths=/run/nscd` and
 `BindReadOnlyPaths=/run/nscd` baked into their hardening config (assumption
 that nscd is always enabled). To satisfy systemd's mount-namespacing, we
 create an empty `/run/nscd` via `systemd.tmpfiles.rules`. Don't remove that
@@ -502,12 +316,12 @@ rule.
 qBittorrent inside the namespace doesn't auto-bind to `wg0` — it picks
 `veth-wg` (alphabetically first non-loopback), which would send torrent
 traffic out the bridge rather than through Mullvad. Three keys in
-`serverConfig.BitTorrent` force binding to `wg0`:
+`serverConfig.BitTorrent.Session` force binding to `wg0`:
 
 ```nix
-"Session\\Interface" = "wg0";
-"Session\\InterfaceName" = "wg0";
-"Session\\InterfaceAddress" = "WG_INTERFACE_ADDRESS_PLACEHOLDER";
+Interface = "wg0";
+InterfaceName = "wg0";
+InterfaceAddress = "WG_INTERFACE_ADDRESS_PLACEHOLDER";
 ```
 
 All three are required; setting only `InterfaceName` causes qBittorrent to
@@ -517,20 +331,17 @@ the address `wg0` has, the Mullvad-assigned IP from the WG config's
 
 ### Firewall openings
 
-Three places where the firewall is opened for cross-namespace traffic. All
+Two places where the firewall is opened for cross-namespace traffic. All
 declarative:
 
-- **`networking.firewall.interfaces.wg-br.allowedTCPPorts`** (in `arr.nix`):
-  `7878 8989 8686` — so Prowlarr (in namespace) can reach the *arr apps
-  on the host via `wg-br`. Not exposed elsewhere.
-- **`vpnNamespaces.wg.portMappings`** (in `qbittorrent.nix`, `arr.nix`):
-  opens `8080` (qBittorrent UI) and `9696` (Prowlarr UI) on the namespace's
-  side of the bridge, which is how Caddy, dialing the namespace address,
+- **`vpnNamespaces.wg.portMappings`** (nixflix adds one per confined
+  service, `vpn.nix` the WireGuard exporter's): opens each web UI on the
+  namespace's side of the bridge, which is how Caddy, dialing the namespace address,
   reaches them. The DNAT rule each mapping also adds on the host matches any
   interface, but the namespace only routes replies to the bridge subnet, so a
   LAN or tailnet client hitting those ports directly gets no answer.
-- **`vpnNamespaces.wg.vpn.allowed{TCP,UDP}Ports`** (in `qbittorrent.nix`): accepts inbound
-  on `6881` TCP+UDP on `wg0` so DHT replies don't get dropped by the
+- **`nixflix.vpn.allowed{TCP,UDP}Ports`** (in `qbittorrent.nix`, `slskd.nix`):
+  accepts inbound on `6881` TCP+UDP and `50300` TCP on `wg0` so DHT replies don't get dropped by the
   namespace's default-DROP INPUT after conntrack expires.
 
 ## Notes / gotchas
@@ -546,10 +357,9 @@ declarative:
   import completes (each *arr's "Remove Completed Downloads" toggle). Pause
   rather than remove keeps *arr's database consistent — removing behind its
   back triggers a health-check warning.
-- **API keys**: not declarative. Each app generates its own on first run; if you
-  ever wipe `/var/lib/<app>` you'll have to re-paste them into the apps that
-  consume them (Prowlarr → all *arr, Bazarr → Sonarr/Radarr, Jellyseerr →
-  Sonarr/Radarr).
+- **API keys**: declared (agenix, §1) for everything nixflix runs, which
+  wires the apps together with them. Only Bazarr holds copies of its own
+  (Sonarr's and Radarr's), pasted in its UI.
 - **`home-server` (bare hostname)**: aliased on the Pi-hole vhost in caddy so
   Tailscale MagicDNS users have a path in even when subdomain DNS isn't working
   yet. Don't remove that alias.
