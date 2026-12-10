@@ -31,13 +31,29 @@
     };
 
   flake.modules.homeManager.nushell =
-    { config, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     {
       programs.nushell = {
         enable = true;
 
         settings.show_banner = false;
         loadSessionVariables = true;
+
+        # On macOS only zsh and bash get Nix's PATH (nix-darwin's /etc/zshenv
+        # and /etc/bashrc); a nushell login shell started from the bare launchd
+        # PATH, such as a Rex pane, can't find home-manager's programs.
+        extraEnv = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin ''
+          $env.PATH = $env.PATH | split row (char esep) | prepend [
+            "${config.home.profileDirectory}/bin"
+            "/run/current-system/sw/bin"
+            "/nix/var/nix/profiles/default/bin"
+          ] | uniq
+        '';
 
         shellAliases = config.home.shellAliases;
       };
