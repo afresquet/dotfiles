@@ -1,16 +1,10 @@
 {
-  flake.modules.nixos.bluetooth =
-    { pkgs, ... }:
-    {
-      hardware.bluetooth = {
-        enable = true;
-        powerOnBoot = true;
-        settings.General = {
-          JustWorksRepairing = "confirm";
-          Experimental = true;
-        };
-      };
-
-      environment.systemPackages = [ pkgs.bluetui ];
+  flake.modules.nixos.bluetooth.hardware.bluetooth = {
+    enable = true;
+    powerOnBoot = true;
+    settings.General = {
+      JustWorksRepairing = "confirm";
+      Experimental = true;
     };
+  };
 }

@@ -1,7 +1,7 @@
 {
-  flake.modules.nixos.heroic =
+  flake.modules.homeManager.heroic =
     { pkgs, ... }:
     {
-      environment.systemPackages = [ pkgs.heroic ];
+      home.packages = [ pkgs.heroic ];
     };
 }

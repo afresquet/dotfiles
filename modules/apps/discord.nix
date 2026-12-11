@@ -1,13 +1,13 @@
 { self, ... }:
 {
-  flake.modules.nixos.discord =
+  flake.modules.homeManager.discord =
     { pkgs, ... }:
     {
-      imports = [ self.modules.nixos.allowed-unfree ];
+      imports = [ self.modules.homeManager.allowed-unfree ];
 
-      environment.systemPackages = with pkgs; [
-        discord
-      ];
+      # Not `programs.discord`: it always writes settings.json as a read-only
+      # link, over the one Discord keeps its own state in.
+      home.packages = [ pkgs.discord ];
 
       allowedUnfree = [
         "discord"

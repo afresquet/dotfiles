@@ -17,22 +17,14 @@ in
     {
       imports = with self.modules.nixos; [
         base
-        heroic
-        minecraft
         piper
         steam
         vr
         xpadneo
         self.modules.nixos."1password"
-        calibre
-        discord
         docker
         pods
         microcontrollers
-        obsidian
-        rpi-imager
-        slicers
-        vlc
         audio
         bootloader
         fonts
@@ -146,6 +138,14 @@ in
         wl-clipboard
         foot
         anki
+        calibre
+        discord
+        heroic
+        minecraft
+        obsidian
+        rpi-imager
+        slicers
+        vlc
         feishin
         cliphist
         pause-other-players

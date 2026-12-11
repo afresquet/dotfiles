@@ -16,6 +16,7 @@
     in
     {
       imports = with self.modules.homeManager; [
+        bluetui
         ghostty
         stylix
         swaync

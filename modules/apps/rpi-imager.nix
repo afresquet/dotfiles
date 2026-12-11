@@ -1,9 +1,10 @@
 { self, ... }:
 {
-  flake.modules.nixos.rpi-imager =
-    { pkgs, ... }:
+  flake.modules.homeManager.rpi-imager =
+    { lib, pkgs, ... }:
     {
-      environment.systemPackages = [ pkgs.rpi-imager ];
+      # The Macs get the cask from darwin.rpi-imager.
+      home.packages = lib.mkIf pkgs.stdenv.hostPlatform.isLinux [ pkgs.rpi-imager ];
     };
 
   flake.modules.darwin.rpi-imager = {

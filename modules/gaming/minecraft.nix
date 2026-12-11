@@ -1,7 +1,3 @@
 {
-  flake.modules.nixos.minecraft =
-    { pkgs, ... }:
-    {
-      environment.systemPackages = [ pkgs.prismlauncher ];
-    };
+  flake.modules.homeManager.minecraft.programs.prismlauncher.enable = true;
 }

@@ -1,7 +1,3 @@
 {
-  flake.modules.nixos.calibre =
-    { pkgs, ... }:
-    {
-      environment.systemPackages = [ pkgs.calibre ];
-    };
+  flake.modules.homeManager.calibre.programs.calibre.enable = true;
 }

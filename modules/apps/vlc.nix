@@ -1,3 +1,7 @@
 {
-  flake.modules.nixos.vlc.programs.vlc.enable = true;
+  flake.modules.homeManager.vlc =
+    { pkgs, ... }:
+    {
+      home.packages = [ pkgs.vlc ];
+    };
 }
