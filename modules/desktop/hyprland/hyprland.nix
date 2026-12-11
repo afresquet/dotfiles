@@ -141,7 +141,7 @@ in
                 whatsapp = webApp "WhatsApp";
                 _1password = lib.getExe pkgs._1password-gui;
                 twitter = webApp "X";
-                music = webApp "Apple Music";
+                music = lib.getExe pkgs.feishin;
                 bambu-studio = lib.getExe pkgs.bambu-studio;
                 rex = lib.getExe config.rexRune.package;
 

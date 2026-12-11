@@ -12,10 +12,6 @@
           name = "X";
           url = "https://x.com/";
         };
-        "5MHDMZSV8N0EQA4TAVFAK8KPG1" = {
-          name = "Apple Music";
-          url = "https://music.apple.com/";
-        };
       };
     };
   };

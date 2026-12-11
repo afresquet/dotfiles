@@ -26,6 +26,7 @@ in
         self.modules.nixos."1password"
         calibre
         discord
+        feishin
         docker
         dropbox
         librepods
