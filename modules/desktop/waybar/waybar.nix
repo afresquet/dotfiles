@@ -147,7 +147,7 @@
                 smooth-scrolling-threshold = 5;
               }
               // naturalScroll;
-            # Click opens nmtui in a terminal, like bluetuith for Bluetooth.
+            # Click opens nmtui in a terminal, like bluetui for Bluetooth.
             network =
               let
                 nmtui = lib.getExe' pkgs.networkmanager "nmtui";
@@ -172,7 +172,7 @@
               };
             bluetooth =
               let
-                bluetuith = lib.getExe pkgs.bluetuith;
+                bluetui = lib.getExe pkgs.bluetui;
                 terminal = lib.getExe config.programs.ghostty.package;
               in
               {
@@ -185,7 +185,7 @@
                 };
                 tooltip-format-connected = "{device_enumerate}";
                 tooltip-format-enumerate-connected = "{device_alias}";
-                on-click = "${terminal} -e ${bluetuith}";
+                on-click = "${terminal} -e ${bluetui}";
               };
             backlight = {
               format = "{icon} {percent}%";

@@ -11,6 +11,6 @@
         };
       };
 
-      environment.systemPackages = [ pkgs.bluetuith ];
+      environment.systemPackages = [ pkgs.bluetui ];
     };
 }
