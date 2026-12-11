@@ -26,7 +26,6 @@ in
         self.modules.nixos."1password"
         calibre
         discord
-        feishin
         docker
         dropbox
         pods
@@ -149,6 +148,7 @@ in
         wl-clipboard
         foot
         anki
+        feishin
         cliphist
         pause-other-players
         pods

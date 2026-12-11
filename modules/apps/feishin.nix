@@ -1,8 +1,8 @@
 {
   # Navidrome client.
-  flake.modules.nixos.feishin =
+  flake.modules.homeManager.feishin =
     { pkgs, ... }:
     {
-      environment.systemPackages = [ pkgs.feishin ];
+      home.packages = [ pkgs.feishin ];
     };
 }
