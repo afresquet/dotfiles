@@ -230,7 +230,8 @@ scanner picks new files up by itself; watch it with
 out of it (§10).
 
 Subsonic clients (DSub, play:Sub, Symfonium, Substreamer, Tempo, etc.):
-server `https://navidrome.home.afresquet.com`, your admin credentials.
+server `https://navidrome.home.afresquet.com`, your admin credentials. At
+home, without Tailscale: `http://<Pi's LAN IP>:4533`.
 
 ## 10. Aurral
 

@@ -24,10 +24,14 @@
           isAdmin = true;
           password._secret = config.age.secrets.navidrome-password.path;
         };
+        # Subsonic apps use it straight over the LAN too, so it plays at home
+        # without Tailscale; nixflix binds it to localhost unless told otherwise.
+        openFirewall = true;
         settings = {
           # Anonymous telemetry — off by default in the module but make it
           # explicit here so a future upstream flip doesn't silently turn it on.
           EnableInsightsCollector = false;
+          Address = "0.0.0.0";
         };
       };
 
