@@ -226,7 +226,8 @@ Subsonic-compatible streaming server on Aurral's library (§10),
 `/mnt/hdd/media/music`, through nixflix. The admin, `afresquet`, logs in with
 `navidrome-password` (only set when nixflix has to create the user). The
 scanner picks new files up by itself; watch it with
-`journalctl -u navidrome -f`.
+`journalctl -u navidrome -f`. Aurral's Flow downloads (`_flows/`) are kept
+out of it (§10).
 
 Subsonic clients (DSub, play:Sub, Symfonium, Substreamer, Tempo, etc.):
 server `https://navidrome.home.afresquet.com`, your admin credentials.
@@ -243,7 +244,9 @@ is in it, so put music there through Aurral only.
 
 Set up in its UI, once: the discovery sources (connect ListenBrainz with your
 username and token) and the Flows, scheduled playlists that download their own
-tracks through slskd and rotate.
+tracks through slskd and rotate. Those downloads go to `_flows/`, which a
+`.ndignore` and a `.ignore` keep out of Navidrome and Jellyfin: Flows are
+played in Aurral, and a track kept with "Add to library" shows up in both.
 
 ## 11. slskd
 

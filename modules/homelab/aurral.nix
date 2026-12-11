@@ -8,7 +8,7 @@
       ...
     }:
     let
-      inherit (config.nixflix.aurral) port;
+      inherit (config.nixflix.aurral) port libraryDir;
     in
     {
       # Unstable's module, which nixflix targets: stable's only exposes
@@ -46,6 +46,15 @@
           role = "admin";
           password._secret = config.age.secrets.aurral-password.path;
         };
+      };
+
+      # Flows (rotating recommendation playlists) download into _flows inside
+      # the library. Keep them out of Navidrome (.ndignore) and Jellyfin
+      # (.ignore), so their libraries only hold what was added; Flows are
+      # played in Aurral. Aurral skips dot files.
+      systemd.tmpfiles.settings.aurral = {
+        "${libraryDir}/.ndignore"."f+".argument = "_flows/";
+        "${libraryDir}/.ignore"."f+".argument = "_flows/";
       };
 
       reverseProxy.services.aurral.upstream = "127.0.0.1:${toString port}";
