@@ -33,7 +33,6 @@ in
         rpi-imager
         slicers
         vlc
-        vscode
         audio
         bootloader
         fonts
