@@ -265,6 +265,26 @@ Everything is declared in `modules/homelab/slskd.nix`: the Soulseek account
 in `/var/lib/slskd/`, downloads in `/mnt/hdd/downloads/slskd/complete/` and
 `/mnt/hdd/downloads/slskd/incomplete/`.
 
+## 12. Music Assistant
+
+URL: `https://music-assistant.home.afresquet.com/`
+
+Plays the Navidrome library (§9) on the speakers (the HomePod over AirPlay,
+Sonos natively). The official container (`modules/homelab/music-assistant.nix`),
+on the host network, with its state in `/var/lib/music-assistant/`. At
+home, without Tailscale: `http://<Pi's LAN IP>:8095`. Set up in
+its UI, once:
+
+1. Create the admin account on first visit.
+2. Settings → Providers → add **OpenSubsonic**: URL `http://127.0.0.1`, port
+   `4533`, your Navidrome login. Add the **Subsonic Scrobble** plugin too, so
+   plays reach Navidrome and from there Aurral's recommendations.
+3. Settings → Providers → add **AirPlay** and **Sonos**; the speakers show up
+   on their own (mDNS).
+4. In Home Assistant: Settings → Devices & services → add **Music
+   Assistant**, URL `http://127.0.0.1:8095`, to play from automations and
+   dashboards.
+
 ## VPN namespace (Mullvad WireGuard via `vpn-confinement`)
 
 qBittorrent and slskd (nixflix confines its download clients) run inside a

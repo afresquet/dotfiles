@@ -34,6 +34,7 @@ in
             git-server
             slskd
             aurral
+            music-assistant
             jellyfin
             attic
             obsidian-livesync
