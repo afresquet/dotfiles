@@ -1198,6 +1198,27 @@
         "type": "github"
       }
     },
+    "pods": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "rust-overlay": "rust-overlay"
+      },
+      "locked": {
+        "lastModified": 1796831396,
+        "narHash": "sha256-3FaHDDhGCtD2GS1DpQYg2n7HyOEgfxiVG8cU+Emo3vI=",
+        "owner": "superultrainc",
+        "repo": "pods",
+        "rev": "984e9c5ace778915e304fdaa6f05f8f2cbe3bc52",
+        "type": "github"
+      },
+      "original": {
+        "owner": "superultrainc",
+        "repo": "pods",
+        "type": "github"
+      }
+    },
     "pre-commit-hooks": {
       "inputs": {
         "flake-compat": "flake-compat_2",
@@ -1271,6 +1292,7 @@
         "nixos-hardware": "nixos-hardware",
         "nixos-raspberrypi": "nixos-raspberrypi",
         "nixpkgs": "nixpkgs_5",
+        "pods": "pods",
         "rex": "rex",
         "rex-rune": "rex-rune",
         "stylix": "stylix",
@@ -1278,6 +1300,27 @@
         "treefmt-nix": "treefmt-nix_3",
         "vpn-confinement": "vpn-confinement",
         "zen-browser": "zen-browser"
+      }
+    },
+    "rust-overlay": {
+      "inputs": {
+        "nixpkgs": [
+          "pods",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796256626,
+        "narHash": "sha256-/L4uvDrichl8boKZs0QaqdlSAeOezITK6Mhj8bAicAE=",
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "rev": "65e6dc6424233dc80372f78d01e284978058c139",
+        "type": "github"
+      },
+      "original": {
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "type": "github"
       }
     },
     "stylix": {

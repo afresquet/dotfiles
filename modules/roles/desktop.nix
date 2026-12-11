@@ -29,7 +29,7 @@ in
         feishin
         docker
         dropbox
-        librepods
+        pods
         microcontrollers
         obsidian
         rpi-imager
@@ -151,7 +151,7 @@ in
         anki
         cliphist
         pause-other-players
-        librepods
+        pods
         firefoxpwa
         ghostty
         obs-studio

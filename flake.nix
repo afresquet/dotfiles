@@ -60,6 +60,10 @@
         systems.follows = "systems";
       };
     };
+    pods = {
+      url = "github:superultrainc/pods";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     # Prebuilt release binaries; the channel URL locks to an immutable
     # per-release tarball.
     rex = {
