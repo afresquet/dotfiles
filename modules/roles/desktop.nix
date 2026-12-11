@@ -27,7 +27,6 @@ in
         calibre
         discord
         docker
-        dropbox
         pods
         microcontrollers
         obsidian
