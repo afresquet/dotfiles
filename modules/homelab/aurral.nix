@@ -1,21 +1,12 @@
-{ self, inputs, ... }:
+{ self, ... }:
 {
   flake.modules.nixos.aurral =
-    {
-      lib,
-      config,
-      modulesPath,
-      ...
-    }:
+    { config, pkgs, ... }:
     let
       inherit (config.nixflix.aurral) port libraryDir;
     in
     {
-      # Unstable's module, which nixflix targets: stable's only exposes
-      # DOWNLOAD_FOLDER to the sandbox, not the LIBRARY_FOLDER nixflix sets.
-      disabledModules = [ "services/misc/aurral.nix" ];
       imports = [
-        "${inputs.nixpkgs}/nixos/modules/services/misc/aurral.nix"
         self.modules.nixos.nixflix
         self.modules.nixos.slskd
         self.modules.nixos.caddy
@@ -24,9 +15,8 @@
 
       assertions = [
         {
-          assertion =
-            !lib.hasInfix "LIBRARY_FOLDER" (builtins.readFile "${modulesPath}/services/misc/aurral.nix");
-          message = "aurral: the Pi's nixpkgs (${lib.trivial.release}) now has an Aurral module that exposes LIBRARY_FOLDER; drop the unstable module import (and aurral from the unstable overlay in home-server.nix, if its version is 3.1+) in modules/homelab/aurral.nix";
+          assertion = pkgs.aurral.version == "3.2.0";
+          message = "aurral: the Pi's nixpkgs now has Aurral ${pkgs.aurral.version}; if it is 3.4.0+ (date-dependent test fixed in lklynet/aurral#2578), drop the doCheck override in modules/homelab/aurral.nix";
         }
       ];
 
@@ -41,6 +31,10 @@
       # UI.
       nixflix.aurral = {
         enable = true;
+        # 3.2.0's test suite has a case that assumes the current date and now
+        # fails (NixOS/nixpkgs#600581), so Hydra has no build of it on 26.11
+        # and building it here fails in checkPhase.
+        package = pkgs.aurral.overrideAttrs { doCheck = false; };
         apiKey._secret = config.age.secrets.aurral-api-key.path;
         settings.users.afresquet = {
           role = "admin";
