@@ -79,7 +79,7 @@
           {
             # Attic has no releases, and a schema migration can land in any
             # commit nixpkgs packages.
-            assertion = capped == { } || atticd.package.version == "0-unstable-2025-09-24";
+            assertion = capped == { } || atticd.package.version == "0-unstable-2026-07-06";
             message = "attic-server is now ${atticd.package.version}: check its server/src/database/migration for changes to the object, nar, chunkref or chunk tables (or to the GC in server/src/gc.rs), adjust the attic-evict SQL in modules/homelab/attic.nix if needed, then bump the version in this assertion.";
           }
         ];

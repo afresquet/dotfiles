@@ -1,41 +1,13 @@
-{ inputs, ... }:
 {
-  flake.modules.nixos.avahi =
-    { lib, options, ... }:
-    let
-      raspberrypiRelease = inputs.nixos-raspberrypi.inputs.nixpkgs.lib.trivial.release;
-    in
-    {
-      assertions = [
-        {
-          assertion = !lib.versionAtLeast raspberrypiRelease "26.11";
-          message = "avahi: nixos-raspberrypi now pins nixpkgs ${raspberrypiRelease}, which has services.avahi.settings; drop the legacy publish fallback in modules/system/avahi.nix";
-        }
-      ];
-
-      services.avahi = {
-        enable = true;
-        nssmdns4 = true;
-        nssmdns6 = true;
-        openFirewall = true;
-      }
-      // (
-        if options.services.avahi ? settings then
-          {
-            settings.publish = {
-              disable-publishing = false;
-              publish-addresses = true;
-              publish-workstation = true;
-            };
-          }
-        else
-          {
-            publish = {
-              enable = true;
-              addresses = true;
-              workstation = true;
-            };
-          }
-      );
+  flake.modules.nixos.avahi.services.avahi = {
+    enable = true;
+    nssmdns4 = true;
+    nssmdns6 = true;
+    openFirewall = true;
+    settings.publish = {
+      disable-publishing = false;
+      publish-addresses = true;
+      publish-workstation = true;
     };
+  };
 }

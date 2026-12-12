@@ -42,20 +42,6 @@
       # Soft Serve seeds these as anon read-only and keyless allowed, and only
       # exposes them as runtime settings stored in its DB. Pin them on every
       # start (it reads them per request, so no restart is needed).
-      # The nixpkgs unit sets ExecPaths=/var/lib/soft-serve/repos without
-      # creating it, so the sandbox fails to set up (226/NAMESPACE) on a fresh
-      # install. nixpkgs unstable adds it to StateDirectory like this; the
-      # assertion says when the Pi's stable release may have caught up.
-      systemd.services.soft-serve.serviceConfig.StateDirectory =
-        lib.mkForce "soft-serve soft-serve/repos";
-
-      assertions = [
-        {
-          assertion = !lib.versionAtLeast config.system.nixos.release "26.11";
-          message = "git-server: on nixpkgs ${config.system.nixos.release}; check whether nixos/modules/services/misc/soft-serve.nix now has soft-serve/repos in StateDirectory, and if so drop the mkForce in modules/homelab/git-server.nix (otherwise bump this version)";
-        }
-      ];
-
       systemd.services.soft-serve.serviceConfig.ExecStartPost = lib.getExe (
         pkgs.writeShellApplication {
           name = "soft-serve-lock-down";

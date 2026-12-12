@@ -1,11 +1,10 @@
-{ self, inputs, ... }:
+{ self, ... }:
 {
   flake.modules.nixos.arr =
     {
       lib,
       config,
       options,
-      modulesPath,
       ...
     }:
     let
@@ -36,23 +35,13 @@
       };
     in
     {
-      # Unstable's module, for its declarative settings.
-      disabledModules = [ "services/misc/bazarr.nix" ];
       imports = [
-        "${inputs.nixpkgs}/nixos/modules/services/misc/bazarr.nix"
         self.modules.nixos.nixflix
         self.modules.nixos.qbittorrent
         self.modules.nixos.jellyfin
         self.modules.nixos.caddy
         self.modules.nixos.dashboard
         self.modules.nixos.monitoring-options
-      ];
-
-      assertions = [
-        {
-          assertion = !lib.hasInfix "DYNACONF" (builtins.readFile "${modulesPath}/services/misc/bazarr.nix");
-          message = "arr: the Pi's nixpkgs (${lib.trivial.release}) now has a Bazarr module with declarative settings; drop the unstable module import in modules/homelab/arr.nix";
-        }
       ];
 
       age.secrets =
