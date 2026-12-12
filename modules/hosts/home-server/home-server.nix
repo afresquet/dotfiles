@@ -45,18 +45,6 @@ in
           networking.hostName = "Home-Server";
           system.primaryUser = "pi";
 
-          assertions =
-            let
-              stablePkgs =
-                inputs.nixos-raspberrypi.inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system};
-            in
-            [
-              {
-                assertion = lib.versionOlder stablePkgs.slskd.version "0.26";
-                message = "home-server: stable nixpkgs now has slskd ${stablePkgs.slskd.version}, which reads the 0.26 database; drop slskd from the unstable overlay in modules/hosts/home-server/home-server.nix";
-              }
-            ];
-
           agentTelegram.secretFile = ../../../secrets/agent-telegram-home-server.age;
           # The harvest project (fresquet-harvest-system), substituted by the Mac
           # mini. Public: only the tailnet reaches Attic, so pulls need no token.
@@ -100,9 +88,7 @@ in
             # `nixpkgs` input instead. Not safe to drop until stable catches up: these
             # apps migrate their databases forward, and going back to stable's older
             # versions would downgrade them. pihole-exporter is here for 1.3's fix
-            # of scrapes that stall after one times out (stable has 1.2). Nixflix
-            # targets unstable and wants Aurral 3.1+ (stable has 2.10); slskd's
-            # database is 0.26's, which stable's 0.24 can't read.
+            # of scrapes that stall after one times out (stable has 1.2).
             (
               final: _:
               let
@@ -113,13 +99,11 @@ in
                   bazarr
                   grafana-alloy
                   jellyfin
-                  aurral
                   prometheus-pihole-exporter
                   prowlarr
                   qbittorrent-nox
                   radarr
                   seerr
-                  slskd
                   sonarr
                   ;
               }
