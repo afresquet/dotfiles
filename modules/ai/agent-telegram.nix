@@ -95,10 +95,15 @@ in
       # Keeps the session alive as a Rex session, which the Rex apps can open
       # like any other. The session lives in the Rex server, not under this
       # script, so this stays in the foreground for the service manager:
-      # it creates the session whenever it is missing and waits for it to end
-      # (the inner loop only restarts the agent), and is itself restarted by
-      # launchd/systemd if it dies. A login shell gives the session the same
-      # PATH and env as an interactive one.
+      # it creates the session and waits for it to end (the inner loop only
+      # restarts the agent), and is itself restarted by launchd/systemd if it
+      # dies. A login shell gives the session the same PATH and env as an
+      # interactive one.
+      #
+      # It never adopts a `telegram` session it finds: after a reboot or a
+      # server restart Rex restores the session with its command dropped, as a
+      # bare shell that would never end. Each agent run starts a new
+      # conversation anyway, so replacing a live one loses nothing.
       rex = lib.getExe config.programs.rex.package;
       # On Linux the rex user service owns the server: one this script started
       # would live in its cgroup, die whenever the service restarts and take
@@ -110,10 +115,9 @@ in
         runtimeInputs = [ pkgs.coreutils ];
         text = ''
           while true; do
-            if ! ${rex} session inspect ${session} --autostart=${autostart} >/dev/null 2>&1; then
-              ${rex} new ${session} --autostart=${autostart} --cwd ${lib.escapeShellArg workingDirectory} --shell none -- \
-                ${lib.getExe pkgs.bashInteractive} -lc ${lib.escapeShellArg "exec ${lib.getExe sessionScript}"} >/dev/null || true
-            fi
+            ${rex} session kill ${session} --autostart=${autostart} >/dev/null 2>&1 || true
+            ${rex} new ${session} --autostart=${autostart} --cwd ${lib.escapeShellArg workingDirectory} --shell none -- \
+              ${lib.getExe pkgs.bashInteractive} -lc ${lib.escapeShellArg "exec ${lib.getExe sessionScript}"} >/dev/null || true
             # Returns when the session ends, or at once while no server is up.
             ${rex} wait ${session} --autostart=${autostart} >/dev/null 2>&1 || true
             sleep 30
