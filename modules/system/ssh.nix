@@ -1,5 +1,6 @@
-{ self, ... }:
+{ self, config, ... }:
 let
+  inherit (config.meta) tailnet;
   userOf = c: c.config.system.primaryUser;
 in
 {
@@ -43,7 +44,9 @@ in
 
       settings = {
         "pi home-server" = {
-          HostName = "home-server";
+          # Full name: the short one resolves to 127.0.0.2 through Pi-hole
+          # where the tailnet search domain isn't applied (the Mac mini).
+          HostName = "home-server.${tailnet}";
           User = userOf self.nixosConfigurations.Home-Server;
         };
         "mac mac-mini" = {

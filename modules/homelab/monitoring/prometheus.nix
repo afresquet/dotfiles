@@ -1,6 +1,6 @@
 { config, ... }:
 let
-  inherit (config.meta) ports;
+  inherit (config.meta) ports tailnet;
 in
 {
   flake.modules.darwin.monitoring =
@@ -17,8 +17,10 @@ in
       dataDir = "/var/lib/prometheus";
       retention = "90d";
       scrapeInterval = "15s";
-      # The machine running the exporters, by its MagicDNS name.
-      targetHost = "home-server";
+      # The machine running the exporters, by its full MagicDNS name: the Mac
+      # doesn't apply the tailnet search domain, and Pi-hole answers the short
+      # name from the Pi's hosts file (127.0.0.2).
+      targetHost = "home-server.${tailnet}";
 
       # Pi declares its exporters via piConfig.monitoring.exporters; the Mac just
       # generates one scrape job per entry.
