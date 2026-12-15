@@ -1,7 +1,8 @@
 # Tailscale on every machine: the service, plus each platform's way of joining
 # the tailnet with the auth key.
-{ inputs, ... }:
+{ inputs, config, ... }:
 let
+  inherit (config) meta;
   upFlags = [ "--ssh" ];
 in
 {
@@ -19,6 +20,11 @@ in
         extraUpFlags = upFlags;
         extraSetFlags = upFlags;
       };
+
+      # Short tailnet names (`ssh pi@home-server`): tailscaled's own search
+      # domain never lands on a host whose resolv.conf another DNS server owns
+      # (the Pi's Pi-hole), so set it for every NixOS host.
+      networking.search = [ meta.tailnet ];
     };
 
   flake.modules.darwin.tailscale =
@@ -37,6 +43,17 @@ in
       age.secrets.tailscale-auth.file = ../../secrets/tailscale-auth.age;
 
       services.tailscale.enable = true;
+
+      # The open-source tailscaled only installs a supplemental resolver for
+      # ts.net on macOS, no search domain, so short names never get the suffix.
+      # nix-darwin applies it per network service; DNS servers stay from DHCP.
+      networking = {
+        knownNetworkServices = [
+          "Ethernet"
+          "Wi-Fi"
+        ];
+        search = [ meta.tailnet ];
+      };
 
       # nix-darwin only runs its fixed set of activation slots, so this goes
       # into postActivation. Same states as NixOS's tailscaled-autoconnect: only
