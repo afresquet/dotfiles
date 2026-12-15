@@ -29,6 +29,7 @@ in
             agent-telegram
             github-agent
             fhs-cache
+            data-brokers
           ];
 
           networking.hostName = "Alvaros-Mac-mini";
@@ -143,6 +144,7 @@ in
               auto-upgrade
               agent-telegram
               obsidian-livesync
+              data-brokers
             ];
 
             autoUpgrade.configuration = "afresquet@Alvaros-Mac-mini";
