@@ -9,6 +9,35 @@ let
   disk = "/dev/disk/by-id/ata-KINGSTON_SA400S37120G_50026B76827886F1";
 in
 {
+  # `nix run .#deploy-dad`: build here, copy over the tailnet and switch.
+  # Extra arguments go to nh (e.g. `-- --dry`).
+  perSystem =
+    { lib, pkgs, ... }:
+    let
+      inherit (self.nixosConfigurations.Dad-Server.config) networking system;
+    in
+    {
+      apps.deploy-dad = {
+        type = "app";
+        program = lib.getExe (
+          pkgs.writeShellApplication {
+            name = "deploy-dad";
+            runtimeInputs = [
+              pkgs.git
+              pkgs.nh
+            ];
+            text = ''
+              exec nh os switch "$(git rev-parse --show-toplevel)" \
+                -H ${networking.hostName} \
+                --target-host ${system.primaryUser}@${lib.toLower networking.hostName} \
+                -e passwordless "$@"
+            '';
+          }
+        );
+        meta.description = "Deploy Dad-Server from this checkout";
+      };
+    };
+
   flake.nixosConfigurations.Dad-Server = inputs.nixpkgs.lib.nixosSystem {
     modules = [
       (
@@ -51,11 +80,17 @@ in
           # tag:dad from reaching (and which shouldn't be its single point of
           # failure anyway): resolve through the LAN's router instead.
           services.tailscale = {
+            # Exit node: browse from his connection. Turns on IP forwarding.
+            useRoutingFeatures = "server";
             extraUpFlags = [
               "--advertise-tags=tag:dad"
               "--accept-dns=false"
+              "--advertise-exit-node"
             ];
-            extraSetFlags = [ "--accept-dns=false" ];
+            extraSetFlags = [
+              "--accept-dns=false"
+              "--advertise-exit-node"
+            ];
           };
           # The router's resolver breaks larger answers (cache.nixos.org's
           # CNAME chain) when queries carry EDNS0, so glibc gets nothing back.
@@ -131,6 +166,9 @@ in
             ];
           };
           security.sudo.wheelNeedsPassword = false;
+          # So `nh os switch --target-host` can copy paths built elsewhere;
+          # wheel is root already through the sudo above.
+          nix.settings.trusted-users = [ "@wheel" ];
 
           # Headless and far away: upgrade (and reboot for a new kernel) only
           # overnight, like the Pi.
