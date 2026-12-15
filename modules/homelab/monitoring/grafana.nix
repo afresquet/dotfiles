@@ -1,4 +1,4 @@
-{ config, ... }:
+{ self, config, ... }:
 let
   inherit (config.meta) ports;
 in
@@ -97,9 +97,10 @@ in
         }) (piDashboards // cfg.extraDashboards)
       );
 
-      # The Pi's alerts, as one rule group. Each query is turned into a series
-      # of 1s with the same labels (`* 0 + 1`), so the threshold just checks a
-      # series exists, whatever value the expression returns (`up == 0` is 0),
+      # The alerts of the Pi and of monitoring.hosts, as one rule group. Each
+      # query is turned into a series of 1s with the same labels (`* 0 + 1`),
+      # so the threshold just checks a series exists, whatever value the
+      # expression returns (`up == 0` is 0),
       # and each series alerts separately. No data is the healthy state.
       alertRules = pkgs.writeText "alert-rules.yaml" (
         builtins.toJSON {
@@ -110,47 +111,54 @@ in
               name = "home-server";
               folder = "Home Server";
               interval = "1m";
-              rules = lib.mapAttrsToList (uid: a: {
-                inherit uid;
-                inherit (a) title for;
-                condition = "B";
-                data = [
-                  {
-                    refId = "A";
-                    relativeTimeRange = {
-                      from = 600;
-                      to = 0;
+              rules =
+                lib.mapAttrsToList
+                  (uid: a: {
+                    inherit uid;
+                    inherit (a) title for;
+                    condition = "B";
+                    data = [
+                      {
+                        refId = "A";
+                        relativeTimeRange = {
+                          from = 600;
+                          to = 0;
+                        };
+                        datasourceUid = "prometheus";
+                        model = {
+                          refId = "A";
+                          expr = "(${a.expr}) * 0 + 1";
+                          instant = true;
+                        };
+                      }
+                      {
+                        refId = "B";
+                        datasourceUid = "__expr__";
+                        model = {
+                          refId = "B";
+                          type = "threshold";
+                          expression = "A";
+                          conditions = [
+                            {
+                              evaluator.type = "gt";
+                              evaluator.params = [ 0 ];
+                            }
+                          ];
+                        };
+                      }
+                    ];
+                    noDataState = "OK";
+                    execErrState = "Error";
+                    annotations = {
+                      summary = a.title;
+                      inherit (a) description;
                     };
-                    datasourceUid = "prometheus";
-                    model = {
-                      refId = "A";
-                      expr = "(${a.expr}) * 0 + 1";
-                      instant = true;
-                    };
-                  }
-                  {
-                    refId = "B";
-                    datasourceUid = "__expr__";
-                    model = {
-                      refId = "B";
-                      type = "threshold";
-                      expression = "A";
-                      conditions = [
-                        {
-                          evaluator.type = "gt";
-                          evaluator.params = [ 0 ];
-                        }
-                      ];
-                    };
-                  }
-                ];
-                noDataState = "OK";
-                execErrState = "Error";
-                annotations = {
-                  summary = a.title;
-                  inherit (a) description;
-                };
-              }) piConfig.monitoring.alerts;
+                  })
+                  (
+                    lib.foldl' (
+                      alerts: name: alerts // self.nixosConfigurations.${name}.config.monitoring.alerts
+                    ) piConfig.monitoring.alerts cfg.hosts
+                  );
             }
           ];
         }

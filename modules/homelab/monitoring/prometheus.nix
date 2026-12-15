@@ -1,4 +1,4 @@
-{ config, ... }:
+{ self, config, ... }:
 let
   inherit (config.meta) ports tailnet;
 in
@@ -29,7 +29,40 @@ in
       # Blackbox is a probing exporter (uses /probe with target params), not a
       # plain /metrics scrape. Pull it out so we can build its job specially.
       blackboxPort = piExporters.blackbox.port;
-      scrapeExporters = lib.filterAttrs (n: _: n != "blackbox") piExporters;
+
+      # One job per exporter name, with a target on every host that runs it:
+      # the Pi's first, then the monitoring.hosts', which join the Pi's jobs so
+      # dashboards pick them by instance. An exporter with a bearer token is
+      # the Pi's alone (the token is for its service).
+      otherHosts = map (name: self.nixosConfigurations.${name}.config) cfg.hosts;
+      jobs =
+        lib.foldl'
+          (
+            acc:
+            { address, exporters }:
+            lib.foldlAttrs (
+              acc: name: exp:
+              acc
+              // {
+                ${name} = (acc.${name} or exp) // {
+                  targets = (acc.${name}.targets or [ ]) ++ [ "${address}:${toString exp.port}" ];
+                };
+              }
+            ) acc exporters
+          )
+          { }
+          (
+            [
+              {
+                address = targetHost;
+                exporters = lib.filterAttrs (n: _: n != "blackbox") piExporters;
+              }
+            ]
+            ++ map (c: {
+              address = "${lib.toLower c.networking.hostName}.${tailnet}";
+              exporters = lib.filterAttrs (_: e: e.bearerTokenFile == null) c.monitoring.exporters;
+            }) otherHosts
+          );
 
       # What blackbox probes over HTTP: each Pi service's reverseProxy.services
       # entry (probePath = null skips one). DNS resolution happens on the Pi,
@@ -59,13 +92,13 @@ in
             {
               job_name = name;
               metrics_path = exp.metricsPath;
-              static_configs = [ { targets = [ "${targetHost}:${toString exp.port}" ]; } ];
+              static_configs = [ { inherit (exp) targets; } ];
               metric_relabel_configs = exp.metricRelabelConfigs;
             }
             // lib.optionalAttrs (exp.bearerTokenFile != null) {
               bearer_token_file = exp.bearerTokenFile;
             }
-          ) scrapeExporters
+          ) jobs
           # Special-case the blackbox job: it scrapes blackbox's /probe with each
           # probe URL passed as a target parameter.
           ++ lib.optional (hostsToProbe != [ ]) {
@@ -93,6 +126,17 @@ in
       );
     in
     {
+      options.monitoring.hosts = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        example = [ "Dad-Server" ];
+        description = ''
+          nixosConfigurations besides the Pi (which is always monitored) whose
+          exporters Prometheus scrapes and whose alerts Grafana evaluates. They
+          import monitoring-agent.
+        '';
+      };
+
       options.monitoring.extraScrapeConfigs = lib.mkOption {
         type = lib.types.listOf (lib.types.attrsOf lib.types.anything);
         default = [ ];

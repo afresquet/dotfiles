@@ -24,4 +24,7 @@
   alvaroLaptopHost = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJVARisSHq5IBG8KSsvc/Y/mK5zqeDx6T8U42UeucTa/ root@nixos";
   alvarosMacMiniHost = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKmN5zXL7GZE3xyEb8x7HZbkgIPwfYU9XJJbCNzalU5l";
   homeServerHost = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIuuks01ZK/bEG97kAtPtnNqqgoSkl3vE177nSr3NX2U root@Home-Server";
+  # Generated before the install and copied in by nixos-anywhere
+  # (--extra-files), so the first boot can already decrypt its secrets.
+  dadServerHost = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHZaIydr4cFWkbyYyTO/3ZM0E2esMb7rRNdLv3RBm6Qq root@Dad-Server";
 }

@@ -47,8 +47,9 @@ in
             concurrency = 4;
           };
 
-          # Living room Samsung TV (Vetro Prometheus exporter Shard on the LAN).
           monitoring = {
+            hosts = [ "Dad-Server" ];
+            # Living room Samsung TV (Vetro Prometheus exporter Shard on the LAN).
             extraScrapeConfigs = [
               {
                 job_name = "samsung-tv";

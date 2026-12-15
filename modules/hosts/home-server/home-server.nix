@@ -26,7 +26,7 @@ in
             inputs.nixos-raspberrypi.nixosModules.raspberry-pi-5.base
             inputs.nixos-raspberrypi.nixosModules.sd-image
             server
-            home-assistant
+            home-assistant-proxy
             zigbee
             qbittorrent
             arr
@@ -64,8 +64,11 @@ in
               samsung_tv = ./home-assistant/samsung-tv.yaml;
             };
           };
-          # The Dune Weaver table's web UI, on the LAN (HA talks to it by IP).
-          reverseProxy.services.dune-weaver.upstream = "192.168.0.37:80";
+          reverseProxy.services = {
+            # The Dune Weaver table's web UI, on the LAN (HA talks to it by IP).
+            dune-weaver.upstream = "192.168.0.37:80";
+            home-assistant-dad.upstream = "dad-server.${tailnet}:8123";
+          };
           projector = {
             address = "192.168.0.201";
             fireTvAddress = "192.168.0.135";

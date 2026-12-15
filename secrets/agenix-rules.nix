@@ -10,6 +10,12 @@ let
 in
 {
   "tailscale-auth.age".publicKeys = [ keys.afresquet ] ++ allHostKeys;
+  # Dad-Server's own auth key, created with tag:dad so the node is tagged
+  # (the tailnet policy keeps it away from the rest of the machines).
+  "tailscale-auth-dad.age".publicKeys = [
+    keys.afresquet
+    keys.dadServerHost
+  ];
   # HA long-lived access token: read on the Mac (where Prometheus runs).
   "home-assistant-llat.age".publicKeys = [
     keys.afresquet

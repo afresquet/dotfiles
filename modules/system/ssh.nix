@@ -61,6 +61,10 @@ in
           HostName = "alvaro-laptop";
           User = userOf self.nixosConfigurations.Alvaro-Laptop;
         };
+        "dad dad-server" = {
+          HostName = "dad-server";
+          User = userOf self.nixosConfigurations.Dad-Server;
+        };
       };
     };
   };

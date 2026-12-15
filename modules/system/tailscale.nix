@@ -7,24 +7,36 @@ let
 in
 {
   flake.modules.nixos.tailscale =
-    { config, ... }:
+    { lib, config, ... }:
     {
       imports = [ inputs.agenix.nixosModules.default ];
 
-      age.secrets.tailscale-auth.file = ../../secrets/tailscale-auth.age;
-
-      services.tailscale = {
-        enable = true;
-        openFirewall = true;
-        authKeyFile = config.age.secrets.tailscale-auth.path;
-        extraUpFlags = upFlags;
-        extraSetFlags = upFlags;
+      options.tailscale.authKey = lib.mkOption {
+        type = lib.types.path;
+        default = ../../secrets/tailscale-auth.age;
+        description = ''
+          agenix file with the auth key the node first joins with. A key
+          created with tags in the admin console makes a tagged node, owned by
+          the tailnet rather than the user, with no key expiry.
+        '';
       };
 
-      # Short tailnet names (`ssh pi@home-server`): tailscaled's own search
-      # domain never lands on a host whose resolv.conf another DNS server owns
-      # (the Pi's Pi-hole), so set it for every NixOS host.
-      networking.search = [ meta.tailnet ];
+      config = {
+        age.secrets.tailscale-auth.file = config.tailscale.authKey;
+
+        services.tailscale = {
+          enable = true;
+          openFirewall = true;
+          authKeyFile = config.age.secrets.tailscale-auth.path;
+          extraUpFlags = upFlags;
+          extraSetFlags = upFlags;
+        };
+
+        # Short tailnet names (`ssh pi@home-server`): tailscaled's own search
+        # domain never lands on a host whose resolv.conf another DNS server owns
+        # (the Pi's Pi-hole), so set it for every NixOS host.
+        networking.search = [ meta.tailnet ];
+      };
     };
 
   flake.modules.darwin.tailscale =

@@ -1,5 +1,30 @@
 { self, ... }:
 {
+  # Apart from the aspect because Caddy serves the Pi's domain with its
+  # Cloudflare certificate, which other hosts have neither the names nor the
+  # token for.
+  flake.modules.nixos.home-assistant-proxy = {
+    imports = with self.modules.nixos; [
+      home-assistant
+      caddy
+      dashboard
+    ];
+
+    reverseProxy.services.home-assistant.upstream = "127.0.0.1:8123";
+
+    dashboard.services.home-assistant = {
+      group = "System";
+      name = "Home Assistant";
+      icon = "home-assistant.png";
+      description = "Home automation";
+      widget = {
+        type = "homeassistant";
+        url = "http://127.0.0.1:8123";
+        key = "{{HOMEPAGE_VAR_HOMEASSISTANT_TOKEN}}";
+      };
+    };
+  };
+
   flake.modules.nixos.home-assistant =
     {
       lib,
@@ -55,8 +80,6 @@
     {
       imports = [
         self.modules.nixos.podman
-        self.modules.nixos.caddy
-        self.modules.nixos.dashboard
         self.modules.nixos.monitoring-options
       ];
 
@@ -73,6 +96,16 @@
         };
 
         hacs.enable = lib.mkEnableOption "HACS (Home Assistant Community Store)";
+
+        trustedProxies = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+          example = [ "100.64.0.0/10" ];
+          description = ''
+            Addresses or networks of reverse proxies in front of HA. HA answers
+            400 to a forwarded request from any other proxy.
+          '';
+        };
       };
 
       config = {
@@ -105,22 +138,6 @@
             }
           ];
         };
-        reverseProxy.services.home-assistant = {
-          upstream = "127.0.0.1:8123";
-        };
-
-        dashboard.services.home-assistant = {
-          group = "System";
-          name = "Home Assistant";
-          icon = "home-assistant.png";
-          description = "Home automation";
-          widget = {
-            type = "homeassistant";
-            url = "http://127.0.0.1:8123";
-            key = "{{HOMEPAGE_VAR_HOMEASSISTANT_TOKEN}}";
-          };
-        };
-
         virtualisation.oci-containers.containers.home-assistant = {
           image = "ghcr.io/home-assistant/home-assistant:stable";
           autoStart = true;
@@ -255,12 +272,48 @@
           };
         };
 
+        # HA keeps the http integration's settings in .storage/http and ignores
+        # `http:` in YAML once it has migrated it (on its first start), so the
+        # proxy settings are written there, while HA is stopped. A fresh
+        # install has no file until HA's first start: restart it once after.
+        systemd.services.home-assistant-http-config = lib.mkIf (cfg.trustedProxies != [ ]) {
+          description = "Set HA's reverse-proxy settings";
+          requiredBy = [ "podman-home-assistant.service" ];
+          before = [ "podman-home-assistant.service" ];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            ExecStart = lib.getExe (
+              pkgs.writeShellApplication {
+                name = "home-assistant-http-config";
+                runtimeInputs = [
+                  pkgs.coreutils
+                  pkgs.jq
+                ];
+                text = ''
+                  storage=${dataDir}/.storage/http
+                  if [ ! -f "$storage" ]; then
+                    echo "$storage doesn't exist yet: restart HA once after its first start" >&2
+                    exit 0
+                  fi
+                  jq --argjson proxies ${lib.escapeShellArg (builtins.toJSON cfg.trustedProxies)} \
+                    '.data.stable += {use_x_forwarded_for: true, trusted_proxies: $proxies}' \
+                    "$storage" > "$storage.new"
+                  chmod 0600 "$storage.new"
+                  mv "$storage.new" "$storage"
+                '';
+              }
+            );
+          };
+        };
+
         # Container needs to restart when our integration config changes.
         systemd.services.podman-home-assistant.restartTriggers = [
           prometheusYaml
         ]
         ++ lib.optional (cfg.packages != { }) packagesDir
-        ++ lib.optional cfg.hacs.enable hacsSrc;
+        ++ lib.optional cfg.hacs.enable hacsSrc
+        ++ lib.optional (cfg.trustedProxies != [ ]) (builtins.toJSON cfg.trustedProxies);
 
         monitoring.exporters.home-assistant = {
           port = 8123;

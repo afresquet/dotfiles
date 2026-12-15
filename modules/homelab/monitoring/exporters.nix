@@ -2,11 +2,7 @@
   flake.modules.nixos.monitoring =
     { pkgs, ... }:
     let
-
       ports = {
-        node = 9100;
-        systemd = 9558;
-        smartctl = 9633;
         process = 9256;
         blackbox = 9115;
         # cAdvisor's default 8080 collides with qBittorrent's web UI.
@@ -15,35 +11,6 @@
     in
     {
       services.prometheus.exporters = {
-        node = {
-          enable = true;
-          listenAddress = "0.0.0.0";
-          port = ports.node;
-          enabledCollectors = [
-            "systemd"
-            "processes"
-            "logind"
-            "interrupts"
-            "ksmd"
-            "mountstats"
-            "network_route"
-            "tcpstat"
-            "thermal_zone"
-          ];
-        };
-
-        systemd = {
-          enable = true;
-          listenAddress = "0.0.0.0";
-          port = ports.systemd;
-        };
-
-        smartctl = {
-          enable = true;
-          listenAddress = "0.0.0.0";
-          port = ports.smartctl;
-        };
-
         process = {
           enable = true;
           listenAddress = "0.0.0.0";
@@ -91,9 +58,6 @@
       };
 
       monitoring.exporters = {
-        node.port = ports.node;
-        systemd.port = ports.systemd;
-        smartctl.port = ports.smartctl;
         process.port = ports.process;
         cadvisor = {
           port = ports.cadvisor;

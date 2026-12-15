@@ -12,26 +12,16 @@ let
 in
 {
   flake.modules.nixos.monitoring =
-    { lib, config, ... }:
+    { config, ... }:
     let
       cfg = config.monitoring;
     in
     {
       imports = [
-        self.modules.nixos.monitoring-options
+        self.modules.nixos.monitoring-agent
         self.modules.nixos.caddy
         self.modules.nixos.dashboard
       ];
-
-      options.monitoring.serverHost = lib.mkOption {
-        type = lib.types.str;
-        example = "100.64.0.5";
-        description = ''
-          Tailnet host (IP or MagicDNS name) running Prometheus + Grafana + Loki.
-          Caddy proxies grafana.<domain> and prometheus.<domain> to it and
-          Alloy ships logs to its Loki.
-        '';
-      };
 
       config = {
         # ───────────────────────── Reverse proxy to Mac ─────────────────────────
@@ -75,24 +65,6 @@ in
               url = "https://${config.reverseProxy.services.prometheus.host}";
             };
           };
-        };
-
-        # ───────────────────────── Firewall ─────────────────────────
-        # Derived from the contributed exporter ports so service modules don't
-        # have to remember to open firewall holes — declaring an exporter is
-        # enough.
-        networking.firewall.interfaces.tailscale0.allowedTCPPorts = map (e: e.port) (
-          lib.attrValues config.monitoring.exporters
-        );
-
-        # ───────────────────────── systemd accounting ─────────────────────────
-        # CPU/memory/IO/task accounting per unit so systemd_exporter and cAdvisor
-        # report the most data.
-        systemd.settings.Manager = {
-          DefaultCPUAccounting = true;
-          DefaultMemoryAccounting = true;
-          DefaultIOAccounting = true;
-          DefaultTasksAccounting = true;
         };
       };
     };
