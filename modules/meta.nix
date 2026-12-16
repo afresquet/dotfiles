@@ -52,7 +52,7 @@ in
       # Each agent's aspect adds it to the `agents` registry (modules/ai/agents);
       # the options this is the default of check the name.
       type = types.str;
-      default = "claude";
+      default = "antigravity";
       description = ''
         Coding agent the unattended sessions run unless they name their own
         (`agentTelegram.agent`, `githubAgent.agent`). Each has its own

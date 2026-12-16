@@ -52,7 +52,7 @@
         # None: the session user signs in itself, once, so the sessions run
         # on the subscription rather than an API key.
         secret = null;
-        model = null;
+        model = "gemini-4-neon-medium";
         session =
           {
             home,
