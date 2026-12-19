@@ -76,12 +76,45 @@ automation:
       - condition: state
         entity_id: vacuum.l50_pro_ultra
         state: docked
-      - action: dreame_vacuum.vacuum_start_shortcut
+      # Dreame accepts stale shortcut IDs even when the shortcut is gone.
+      - action: button.press
         target:
-          entity_id: vacuum.l50_pro_ultra
-        data:
-          # "Pet area cleaning" (button.l50_pro_ultra_shortcut_1 attributes).
-          shortcut_id: 32
+          entity_id: button.l50_pro_ultra_reload_shortcuts
+        continue_on_error: true
+      - wait_template: >-
+          {{ (state_attr('vacuum.l50_pro_ultra', 'shortcuts') or {}).values()
+             | selectattr('name', 'eq', 'Pet area cleaning') | list | count == 1 }}
+        timeout: "00:00:15"
+      - variables:
+          shortcut_ids: >-
+            {{ (state_attr('vacuum.l50_pro_ultra', 'shortcuts') or {}).values()
+               | selectattr('name', 'eq', 'Pet area cleaning') | map(attribute='id') | list }}
+          result: >-
+            {{ 'Could not identify the Pet area cleaning shortcut in Dreame.'
+               if shortcut_ids | count != 1 else 'Skipped cleaning because the vacuum left the dock.' }}
+      - if:
+          - "{{ shortcut_ids | count == 1 }}"
+          - condition: state
+            entity_id: vacuum.l50_pro_ultra
+            state: docked
+        then:
+          - action: dreame_vacuum.vacuum_start_shortcut
+            target:
+              entity_id: vacuum.l50_pro_ultra
+            data:
+              shortcut_id: "{{ shortcut_ids[0] }}"
+            continue_on_error: true
+          # Dreame reports "cleaning" before the robot accepts the command.
+          # The vacuum-wide running flag can stay false throughout a shortcut.
+          - wait_template: >-
+              {% set shortcuts = state_attr('vacuum.l50_pro_ultra', 'shortcuts') or {} %}
+              {{ is_state('sensor.l50_pro_ultra_task_status', 'zone_cleaning')
+                 and shortcuts.get(shortcut_ids[0] | string, {}).get('running', false) }}
+            timeout: "00:02:00"
+          - variables:
+              result: >-
+                {{ 'Cleaning the pet area' if wait.completed
+                   else 'Could not confirm the vacuum started. Check Dreame.' }}
       # Replace the heads-up (same tag) so there's a record of what happened.
       - repeat:
           for_each: "{{ home_phones }}"
@@ -89,6 +122,6 @@ automation:
             - action: "{{ repeat.item }}"
               data:
                 title: "\U0001F436 Nyx ate"
-                message: Cleaning the pet area
+                message: "{{ result }}"
                 data:
                   tag: nyx-clean
