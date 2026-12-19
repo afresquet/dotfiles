@@ -122,11 +122,7 @@ in
     keys.alvarosMacMiniHost
   ];
 }
-# The media stack's credentials, for nixflix (modules/homelab/nixflix.nix),
-# which configures every app from them. One raw value per file, no trailing
-# newline needed. The *arr, Seerr, slskd and Bazarr API keys keep the values the apps
-# already use (Homepage's widgets hold copies); the Jellyfin key is
-# new (`openssl rand -hex 16`).
+# One raw value per file. Keep API keys in sync with the Homepage widgets.
 // builtins.listToAttrs (
   map
     (name: {
@@ -141,25 +137,22 @@ in
       "sonarr-api-key"
       "radarr-api-key"
       "prowlarr-api-key"
-      # The *arr apps' login (user afresquet), shared by all four.
+      # Shared web login for the *arr services.
       "arr-password"
-      # Prowlarr's RuTracker.org account (user das313).
       "rutracker-password"
       # The WebUI password in plain text, which the *arr apps log in with;
       # qbittorrent-webuipw holds its PBKDF2 hash for qBittorrent itself.
       "qbittorrent-password"
       "jellyfin-api-key"
-      # Alvaro's Jellyfin login, which nixflix and Seerr administer it with.
+      # Jellyfin credentials used by nixflix and Seerr.
       "jellyfin-admin-password"
       "seerr-api-key"
-      # slskd's web login (user afresquet) and its API key.
+      # slskd web credentials and API key.
       "slskd-password"
       "slskd-api-key"
-      # The Soulseek network account (user valaxor).
       "soulseek-password"
-      # Navidrome's admin login (user afresquet).
       "navidrome-password"
-      # Aurral's API key (32+ characters) and admin login (user afresquet).
+      # Aurral requires a key of at least 32 characters alongside the admin login.
       "aurral-api-key"
       "aurral-password"
       # Bazarr's API key and its subtitle provider accounts.

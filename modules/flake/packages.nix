@@ -1,5 +1,3 @@
-# Custom packages (pkgs/) as `packages.<system>` and the `additions` overlay;
-# patches to nixpkgs packages (overlays/) as the `modifications` overlay.
 { lib, inputs, ... }:
 let
   nixFiles =

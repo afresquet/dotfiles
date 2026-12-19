@@ -1,7 +1,5 @@
 { self, ... }:
 {
-  # The control center buttons that only work under Hyprland: hyprsunset and
-  # grimblast talk to it directly. They land between swaync's own.
   flake.modules.homeManager.swaync-hyprland =
     {
       lib,
@@ -20,7 +18,6 @@
       ];
 
       services.swaync.settings.widget-config.buttons-grid.actions = [
-        # Night light: hyprsunset runs only while it's on.
         (toggle "night-light" "󰖔"
           "if ${on}; then setsid ${hyprsunset} -t 4500 >/dev/null 2>&1 </dev/null & else pkill -x hyprsunset; fi"
           "pgrep -x hyprsunset >/dev/null && echo true || echo false"

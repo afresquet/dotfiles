@@ -5,7 +5,6 @@
       ports = {
         process = 9256;
         blackbox = 9115;
-        # cAdvisor's default 8080 collides with qBittorrent's web UI.
         cadvisor = 8085;
       };
     in
@@ -48,12 +47,8 @@
         enable = true;
         listenAddress = "0.0.0.0";
         port = ports.cadvisor;
-        # No podman factory: it reads container metadata from c/storage's
-        # containers.json, but oci-containers runs everything with --rm, so
-        # podman records them in volatile-containers.json and the factory
-        # fails on every container each minute ("Failed to create existing
-        # container"). The raw factory still tracks each
-        # podman-<name>.service cgroup, which the relabel below uses.
+        # Podman stores --rm containers in volatile metadata that cAdvisor's
+        # Podman collector misses. Use the systemd cgroups instead.
         extraOptions = [ "-podman=unix:///dev/null" ];
       };
 
@@ -61,11 +56,7 @@
         process.port = ports.process;
         cadvisor = {
           port = ports.cadvisor;
-          # podman containers are launched with `--cgroups=split` (see each
-          # oci-containers entry), which puts the container payload as a child
-          # of `/system.slice/podman-<name>.service`. The parent cgroup then
-          # aggregates total container resources, and this relabel turns the
-          # cgroup id into a friendly `name=<container>` label.
+          # With split cgroups the parent systemd unit includes the container's usage.
           metricRelabelConfigs = [
             {
               source_labels = [ "id" ];
@@ -75,8 +66,6 @@
             }
           ];
         };
-        # Blackbox is included so the Mac knows its port; the Mac generates
-        # the special "use blackbox to probe URLs" job structure separately.
         blackbox.port = ports.blackbox;
       };
 

@@ -1,8 +1,5 @@
 { self, ... }:
 {
-  # Nushell is every machine's login shell, so whatever starts the user's
-  # shell (a terminal, Rex restoring a pane and resuming a program in it, sshd)
-  # gets it directly rather than through a bash or zsh that execs it.
   flake.modules.nixos.nushell =
     { config, pkgs, ... }:
     let

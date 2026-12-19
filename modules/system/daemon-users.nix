@@ -1,8 +1,4 @@
-# Hidden macOS users and groups for launchd daemons, one per daemon, keyed by
-# the name its launchd UserName/GroupName uses. Daemons that listen on the
-# network (the monitoring stack, the GitHub agent) run as their own user, so a
-# hole in one of them doesn't come with root and the Nix signing key the Pis
-# trust.
+# Give launchd services separate identities so they can't read each other's state.
 {
   flake.modules.darwin.daemon-users =
     { lib, config, ... }:
@@ -70,12 +66,8 @@
             }) cfg;
           };
 
-          # Hooked into the wired-in `postActivation` slot because nix-darwin
-          # doesn't reliably run custom slots; it runs after the users slot, so the
-          # owners exist. Data written back when a daemon ran as root is handed
-          # over once, when a directory isn't the daemon's yet. BSD stat by
-          # path: GNU coreutils can come first on PATH, and its `-f` means
-          # something else.
+          # postActivation runs after user creation. Fix ownership once when migrating
+          # from root. Use BSD stat explicitly because GNU stat interprets -f differently.
           system.activationScripts.postActivation.text = lib.mkAfter (
             lib.concatStrings (
               lib.mapAttrsToList (

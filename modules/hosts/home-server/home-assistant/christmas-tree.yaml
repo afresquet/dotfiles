@@ -1,5 +1,3 @@
-# Nix-managed HA package (home-assistant-container.packages). Edit here.
-
 input_boolean:
   christmas_tree_manual_off:
     name: Christmas tree manually switched off

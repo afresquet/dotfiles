@@ -14,7 +14,6 @@ in
       cfg = config.monitoring;
       port = ports.loki;
       dataDir = "/var/lib/loki";
-      # 30 days. Longer history costs disk.
       retention = "720h";
 
       lokiConfig = pkgs.writeText "loki.yml" (
@@ -36,10 +35,7 @@ in
             };
             replication_factor = 1;
             ring.kvstore.store = "inmemory";
-            # Force every internal component (frontend, scheduler, querier, ring,
-            # compactor) to advertise/dial 127.0.0.1. Without this Loki picks the
-            # host's primary LAN address and the scheduler tries to call back to
-            # an interface we never bound gRPC on → "connection refused" tail.
+            # Loki otherwise advertises the LAN address for callbacks to a loopback-only gRPC listener.
             instance_addr = "127.0.0.1";
           };
           schema_config.configs = [
@@ -108,7 +104,6 @@ in
         Label = "com.grafana.loki";
         UserName = "loki";
         GroupName = "loki";
-        # See wait4path rationale on the prometheus daemon.
         ProgramArguments =
           let
             exe = lib.getExe' pkgs.grafana-loki "loki";

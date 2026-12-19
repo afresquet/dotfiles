@@ -17,20 +17,12 @@
         file = ../../secrets/${name}.age;
       });
 
-      # Confined to the VPN namespace (nixflix.vpn), so Soulseek peer traffic
-      # exits via Mullvad. Mullvad doesn't forward ports, so inbound peer
-      # connections from the open internet won't reach it; outbound-initiated
-      # transfers still work, with fewer peers. It shares the music library
-      # (Aurral's), which is what gets past the leecher rules most
-      # users set ("reject users sharing <N files").
+      # Mullvad doesn't forward inbound connections, so transfers depend on reachable peers.
       nixflix.slskd = {
         enable = true;
         username = "afresquet";
         password = secret "slskd-password";
         apiKey = secret "slskd-api-key";
-        # Downloads go under nixflix.downloadsDir (slskd/complete and
-        # slskd/incomplete), on the HDD so a big haul cannot fill the root
-        # partition.
         settings = {
           soulseek = {
             username = "valaxor";

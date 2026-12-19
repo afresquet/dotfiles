@@ -1,13 +1,5 @@
-# Keeps the living room's Fire TV remote watchers running, one script on each
-# device, started as its shell user over network ADB:
-# - on the projector, autooff.sh: auto focus on a short hold of the Fire TV
-#   power button, shutdown on a long one or when the Fire TV sleeps. Termux:Boot
-#   also starts it at boot (termux-setup.sh, run once in Termux), but that hook
-#   gives up after five minutes, so any ADB hiccup at boot left the remote dead
-#   until the next reboot;
-# - on the Fire TV, backkill.sh: holding Back force-stops the app on screen. It
-#   has no boot hook, so it's down after a Fire TV reboot until the next run.
-# A timer on the Pi checks both and repairs whatever is missing.
+# The projector's boot hook can time out, and the Fire TV has none.
+# Repair missing remote-control watchers when the devices come online.
 { self, ... }:
 {
   flake.modules.nixos.projector =
@@ -164,8 +156,6 @@
           }
         ) devices;
 
-        # A run that can't reach adbd (key revoked) or start the watcher leaves
-        # the unit failed until the next one succeeds.
         monitoring.alerts = lib.mapAttrs' (
           name: d:
           lib.nameValuePair "${name}-watchdog" {

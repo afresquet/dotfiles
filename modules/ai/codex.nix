@@ -23,7 +23,6 @@
       };
     };
 
-  # Unattended sessions (the agents module).
   flake.modules.darwin.codex =
     { lib, pkgs, ... }:
     {
@@ -36,7 +35,6 @@
         # only seeds the session user's: Codex rewrites its own as it
         # refreshes the login.
         secret = "codex-agent-auth";
-        # Whatever the CLI defaults to.
         model = null;
         session =
           {
@@ -49,9 +47,6 @@
           }:
           let
             stateDir = "${home}/.codex";
-            # A permission profile, passed on the command line: the same
-            # writes, hidden paths and network as Claude's settings. Nothing
-            # here drops attribution: codex adds none.
             profile =
               {
                 base,
@@ -60,10 +55,7 @@
               }:
               {
                 extends = base;
-                filesystem =
-                  lib.genAttrs write (_: "write")
-                  # auth.json, the login seeded from the secret.
-                  // lib.genAttrs (denied ++ [ stateDir ]) (_: "deny");
+                filesystem = lib.genAttrs write (_: "write") // lib.genAttrs (denied ++ [ stateDir ]) (_: "deny");
               }
               // lib.optionalAttrs network {
                 network = {
@@ -76,7 +68,6 @@
           {
             inherit stateDir;
             phases = {
-              # No network for its commands.
               read = profile {
                 base = ":read-only";
                 write = [ ];

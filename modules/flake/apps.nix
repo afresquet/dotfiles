@@ -1,8 +1,5 @@
-# Versions pinned outside flake.lock, because their sources have no stable
-# URL to lock: `nix run .#update-pins` brings them all up to date, and the
-# Flake update workflow runs it before `nix flake update`.
-# `nix run .#update-claude-code [version]` refreshes just the claude-code
-# manifest (overlays/claude-code), optionally to a given release.
+# update-pins handles sources without stable URLs. update-claude-code
+# can also pin an individual release.
 {
   perSystem =
     { pkgs, lib, ... }:

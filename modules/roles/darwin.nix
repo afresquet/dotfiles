@@ -1,7 +1,3 @@
-# What both Macs share: Determinate Nix, this flake's binary cache and
-# overlays, and the Rex app. The rest of a Mac (Tailscale, auto-upgrade, agenix secrets) is the
-# Mac mini's alone; the work MacBook only gets its home config, updated by
-# hand.
 {
   inputs,
   self,
@@ -42,8 +38,6 @@ in
       };
     };
 
-    # Used for backwards compatibility, please read the changelog before changing.
-    # $ darwin-rebuild changelog
     system.stateVersion = 5;
     system.primaryUser = lib.mkDefault meta.user.name;
 

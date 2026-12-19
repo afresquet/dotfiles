@@ -1,9 +1,6 @@
-# What every monitored NixOS host runs. The Mac mini scrapes a host once it is
-# in its `monitoring.hosts` (the Pi always is); the Pi's monitoring aspect adds
-# its heavier extras on top.
 { self, config, ... }:
 let
-  inherit (config.meta) ports;
+  inherit (config.meta) ports tailnet;
 in
 {
   flake.modules.nixos.monitoring-agent =
@@ -25,6 +22,13 @@ in
     in
     {
       imports = [ self.modules.nixos.monitoring-options ];
+
+      options.monitoring.targetHost = lib.mkOption {
+        type = lib.types.str;
+        readOnly = true;
+        default = "${lib.toLower host}.${tailnet}";
+        description = "MagicDNS name used for scrape targets and instance selectors.";
+      };
 
       options.monitoring.serverHost = lib.mkOption {
         type = lib.types.str;
@@ -127,15 +131,10 @@ in
 
         monitoring.exporters = lib.mapAttrs (_: port: { inherit port; }) exporterPorts;
 
-        # Derived from the contributed exporter ports so service modules don't
-        # have to remember to open firewall holes: declaring an exporter is
-        # enough.
         networking.firewall.interfaces.tailscale0.allowedTCPPorts = map (e: e.port) (
           lib.attrValues cfg.exporters
         );
 
-        # CPU/memory/IO/task accounting per unit so systemd_exporter and cAdvisor
-        # report the most data.
         systemd.settings.Manager = {
           DefaultCPUAccounting = true;
           DefaultMemoryAccounting = true;
@@ -143,17 +142,20 @@ in
           DefaultTasksAccounting = true;
         };
 
-        # Prometheus labels each target with its address, the host's tailnet
-        # name; alert uids are global, hence the host in them.
         monitoring.alerts =
           let
-            instance = ''instance=~"${lib.toLower host}\\..*"'';
+            instance = ''instance="${cfg.targetHost}:${toString cfg.exporters.node.port}"'';
           in
           {
             "${lib.toLower host}-down" = {
               title = "${host} is unreachable";
-              expr = ''up{job="node", ${instance}} == 0'';
+              expr = ''up{job="node", ${instance}} == 0 or absent(up{job="node", ${instance}})'';
               description = "Prometheus can't scrape ${host}'s node exporter: the machine is off, offline or off the tailnet.";
+            };
+            "${lib.toLower host}-disk-missing" = {
+              title = "${host} root disk metrics missing";
+              description = "Check node_exporter and the root filesystem collector.";
+              expr = ''absent(node_filesystem_avail_bytes{${instance},mountpoint="/"}) or absent(node_filesystem_size_bytes{${instance},mountpoint="/"})'';
             };
             "${lib.toLower host}-disk" = {
               title = "${host} is running out of disk";

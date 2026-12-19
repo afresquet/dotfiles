@@ -1,18 +1,7 @@
 #!/usr/bin/env bash
 # Usage: eval-configs.sh [extra nix eval flags...] < matrix.json
-#
-# Evaluates (doesn't build) every configuration in a build-matrix.sh matrix.
-# Prints each distinct evaluation warning once, followed by the
-# configurations that emit it; prints nothing when there are none. Exits 1,
-# with the errors on stderr, if any configuration fails to evaluate. `nix
-# flake check` evaluates them all too (modules/flake/checks.nix), but can't
-# say which configuration a warning came from.
-#
-# Warnings span several lines when the message does (continuation lines are
-# indented), so a block runs from the "evaluation warning:" line through the
-# indented lines after it. "trace: warning:" is the older lib.warn format.
-# Store paths of flake sources are stripped so a warning reads the same, and
-# compares equal, from one commit to the next.
+# Evaluate separately to attribute warnings to hosts. Preserve indented
+# continuations and strip store paths so identical warnings compare equal.
 set -euo pipefail
 
 tmp=$(mktemp -d)

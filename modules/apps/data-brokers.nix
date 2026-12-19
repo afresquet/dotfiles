@@ -1,17 +1,5 @@
-# fuck-data-brokers: writes legal deletion requests to every registered data
-# broker, sends them, reads the replies and chases the late ones. Letters go
-# out through SimpleLogin, one random alias per broker, so no broker sees the
-# Proton mailbox; mail itself goes through Proton Mail Bridge on localhost.
-#
-# Set up once by hand, on the machine (its records are not in this repo):
-#   fuck-data-brokers setup                    name, jurisdiction, the Proton
-#     mailbox marked reply-only, the old addresses brokers know as the others
-#   fuck-data-brokers setup --mail bridge      Bridge's ports and its exported
-#     TLS certificate (a PEM under ~)
-#   fuck-data-brokers setup --simplelogin auto
-#
-# Its records (~/.fuck_data_brokers) are the only memory of what each broker
-# was sent: lose them and every broker is written to again.
+# Preserve ~/.fuck_data_brokers across migrations. Losing the records
+# causes duplicate deletion requests. See README.md for initial setup.
 { inputs, self, ... }:
 let
   secretPath = "/run/agenix/data-brokers";
@@ -49,18 +37,8 @@ in
     let
       package = pkgs.fuck-data-brokers;
 
-      # Everything that needs no decision: new letters, reminders once a legal
-      # deadline passes and sending. A broker is never written to twice, so
-      # running often only gets through the list sooner. Every 15 minutes
-      # with 5 new letters a run, because SimpleLogin's API refuses (HTTP 429)
-      # after about 5 new aliases and lets more through within the hour; what
-      # it refuses stays queued for the next run.
-      #
-      # Replies are read with `inbox`, not `auto --inbox`: both mark what they
-      # read as seen, but `auto` only counts it, so a reply it couldn't act on
-      # (most of those SimpleLogin forwards) would never be shown again. What
-      # `inbox` says goes to Telegram, as do new complaints to file and errors
-      # (each once, and not the expected 429).
+      # Limit batches to avoid SimpleLogin throttling. Read replies with inbox
+      # because auto --inbox marks unhandled replies as seen without showing them.
       routine = pkgs.writeShellApplication {
         name = "data-brokers-routine";
         runtimeInputs = [
@@ -126,7 +104,6 @@ in
       log = "${config.home.homeDirectory}/Library/Logs/data-brokers.log";
     in
     {
-      # Its Telegram bot reports replies and problems.
       imports = [ self.modules.homeManager.agent-telegram ];
 
       home.packages = [ package ];

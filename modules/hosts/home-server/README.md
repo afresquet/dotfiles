@@ -409,3 +409,12 @@ declarative:
   *server* changes the Mullvad *exit IP* changes too, but **your WG `Address`
   stays the same** (it's per-key, not per-server) — so `qbittorrent.nix`'s
   hardcoded `InterfaceAddress` doesn't need updating unless you rotate keys.
+
+## Git server snapshots
+
+The daily `git-server-backup` timer briefly stops Soft Serve while it copies
+the repositories and database to `/mnt/hdd/backups/git-server`. It restarts
+the service before running SQLite integrity checks and `git fsck`. A failed
+verification leaves `latest` pointing to the previous snapshot. Check
+`journalctl -u git-server-backup` for failures. Snapshots share unchanged
+files through hard links, so copy a snapshot before doing any repair work.

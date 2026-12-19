@@ -17,14 +17,10 @@ in
     }:
     let
       dataDir = "/var/lib/pihole";
-      # Localhost port of the admin UI, which Caddy proxies.
       adminPort = 8081;
       proxyHostnames = config.reverseProxy.hostnames;
 
-      # Forward queries for the user's Tailscale MagicDNS suffix to tailscaled's
-      # local resolver, so hostnames like alvaros-mac-mini.<suffix> resolve from
-      # the Pi (used for Caddy's reverse_proxy upstreams). Scoped to the user's
-      # tailnet, not all of .ts.net, to keep the blast radius minimal.
+      # Forward only this tailnet's names to MagicDNS so Caddy can resolve its upstreams.
       tailnetDnsConf = pkgs.writeText "tailnet-magicdns.conf" ''
         server=/${meta.tailnet}/100.100.100.100
       '';
@@ -40,11 +36,8 @@ in
 
       age.secrets.pihole-webpassword.file = ../../secrets/pihole-webpassword.age;
 
-      # The image's own default uid is 1000, the primary user on the host
-      # (rootful podman, no user namespace), which would let a compromised
-      # DNS server act as that user. Its own account instead; static because
-      # the container needs the number at evaluation time. 400 is below the
-      # dynamic system range and unused by nixpkgs' ids.nix.
+      # Rootful Podman shares host UIDs. The image default would give Pi-hole
+      # the primary user's identity. Pin a dedicated UID at evaluation time.
       users = {
         users.pihole = {
           isSystemUser = true;
@@ -56,7 +49,6 @@ in
         groups.pihole.gid = 400;
       };
 
-      # Free port 53 so the container can bind it.
       services.resolved.enable = false;
 
       networking.firewall = {
@@ -72,20 +64,12 @@ in
         # primary user) and by older root-running images.
         "Z ${dataDir}/etc-pihole - pihole pihole -"
         "d ${dataDir}/etc-dnsmasq.d 0755 root root -"
-        # Force-copy the tailnet forwarder snippet into the dnsmasq.d bind mount
-        # on every activation. The container reads it on startup; the
-        # restartTriggers below ensure podman-pihole.service restarts when the
-        # rendered config changes.
         "C+ ${dataDir}/etc-dnsmasq.d/99-tailnet-magicdns.conf 0644 root root - ${tailnetDnsConf}"
-        # Keep /run/pihole around so the dns-hosts.env file from
-        # pihole-dns-hosts.service isn't wiped out from under podman-pihole by
-        # systemd's default /run cleanup.
+        # Keep the generated environment file alive until Podman reads it.
         "d /run/pihole 0755 root root -"
       ];
 
-      # Caddy resolves hostname upstreams (e.g. *.ts.net) at startup via the
-      # Pi's resolver, which is this container. Order Caddy after it so the
-      # lookup doesn't race the resolver coming up.
+      # Caddy resolves its upstreams through Pi-hole during startup.
       systemd.services.caddy = {
         after = [ "podman-pihole.service" ];
         wants = [ "podman-pihole.service" ];
@@ -96,22 +80,11 @@ in
         (pkgs.writeText "pihole-proxy-hosts" (lib.concatStringsSep "\n" proxyHostnames))
       ];
 
-      # Discover the Pi's tailnet IP at runtime
-      # and write the FTLCONF_dns_hosts entries to a tmpfile that the container
-      # picks up via environmentFiles. Avoids hardcoding the Pi's IP anywhere.
-      #
-      # Caveat: this only re-renders on podman-pihole (re)start. If the Pi's
-      # tailnet IP changes mid-uptime (re-auth, node reset, key rotation), the
-      # rendered file stays stale until something restarts podman-pihole —
-      # `systemctl restart podman-pihole` is enough. Not worth a path-watcher
-      # or timer: Tailscale doesn't reassign IPs once a node is enrolled, so
-      # in practice this only fires on a deliberate re-auth.
+      # Rebuild DNS records from the current tailnet IP on each container start.
+      # Restart podman-pihole after reenrolling the node if its address changes.
       systemd.services.pihole-dns-hosts = {
         description = "Render Pi-hole local A records from current tailscale IP";
-        # requiredBy makes podman-pihole hard-depend on us (won't start if we
-        # fail). RemainAfterExit=false (the default) means we go back to
-        # "dead" after success, so the next podman-pihole start re-triggers
-        # us and re-renders /run/pihole/dns-hosts.env.
+        # Let the oneshot exit so the next container start refreshes the records.
         requiredBy = [ "podman-pihole.service" ];
         before = [ "podman-pihole.service" ];
         after = [ "tailscaled.service" ];
@@ -157,22 +130,15 @@ in
         };
       };
 
-      # ─── Monitoring ───
-      # Pi-hole exposes its own Prometheus exporter and a community Grafana
-      # dashboard. The Mac's monitoring module aggregates these via piConfig,
-      # so this is the only place that knows about pihole-flavored monitoring.
       services.prometheus.exporters.pihole = {
         enable = true;
         listenAddress = "0.0.0.0";
         port = 9617;
         piholeHostname = "127.0.0.1";
         piholePort = adminPort;
-        # PIHOLE_PASSWORD comes from the env shim below.
       };
 
-      # Translate the agenix-stored Pi-hole 6 admin password
-      # (FTLCONF_webserver_api_password=…) into the PIHOLE_PASSWORD env var the
-      # eko/pihole-exporter binary expects. Keeps us from re-keying secrets.
+      # Reuse the admin secret under the environment variable the exporter expects.
       systemd.services.pihole-exporter-env =
         let
           renderEnv = pkgs.writeShellApplication {
@@ -211,11 +177,7 @@ in
       monitoring.exporters.pihole.port = 9617;
       monitoring.dashboards.pihole = {
         id = 10176;
-        # Dashboard 10176 was built against an older exporter that returned
-        # percentages; eko/pihole-exporter on v6 returns raw daily counts, so
-        # panels rendered as "17251 %". Switch the unit to "short" for any
-        # panel whose query targets the raw counters (covers both Grafana 7+
-        # fieldConfig.defaults.unit and legacy yaxes[].format).
+        # The dashboard expects percentages, but this exporter returns daily counts.
         extraFilter = ''
           walk(
             if type == "object"

@@ -1,4 +1,3 @@
-# Only one MPRIS player plays at a time: when one starts, pause the others.
 {
   flake.modules.homeManager.pause-other-players =
     { lib, pkgs, ... }:

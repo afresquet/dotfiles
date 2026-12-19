@@ -1,6 +1,4 @@
-# Containers on podman. Every container follows its image tag: podman only
-# pulls an image that is missing, so without auto-update `:latest` would stay
-# at whatever the first pull got.
+# Podman only pulls missing images. Enable auto-update so mutable tags keep moving.
 {
   flake.modules.nixos.podman =
     { lib, ... }:

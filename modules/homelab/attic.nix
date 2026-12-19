@@ -1,7 +1,4 @@
-# Attic: Nix binary caches on the tailnet, for projects whose store paths
-# mustn't go to a public cache. The caches are declared in `attic.caches`;
-# pushing, and pulling from a private one, takes an
-# `atticd-atticadm make-token` token.
+# Keep private builds off public caches. Clients need a token to push or read private caches.
 { inputs, self, ... }:
 {
   flake.modules.nixos.attic =
@@ -92,7 +89,6 @@
           settings = {
             listen = "127.0.0.1:${toString port}";
             api-endpoint = "https://${config.reverseProxy.services.attic.host}/";
-            # Chunks on the HDD; the SQLite database stays in /var/lib/atticd.
             storage = {
               type = "local";
               path = storage;
@@ -118,9 +114,7 @@
           };
           tmpfiles.rules = [ "d ${storage} 0750 atticd atticd -" ];
 
-          # Caches only exist in atticd's database, created through its API.
-          # Runs again whenever `attic.caches` changes, with a token that
-          # expires in minutes and can only manage those caches.
+          # Attic only creates caches through its API. Scope the temporary token to the declared caches.
           services.attic-caches = lib.mkIf (cfg.caches != { }) {
             after = [ "atticd.service" ];
             requires = [ "atticd.service" ];
@@ -172,15 +166,9 @@
             );
           };
 
-          # Attic only collects by age, so the size cap is our own SQL against
-          # its schema (server/src/database/entity), written for the
-          # attic-server the assertion above pins. A NAR's size is that of its
-          # compressed chunks; chunks shared between NARs count once per NAR,
-          # so a cache ends up
-          # somewhat under its cap rather than over. NARs are ranked by their
-          # latest pull or push, newest first, and the cache's objects for
-          # every NAR past the cap are deleted, as the age-based collection
-          # does; the collector then removes the orphaned NARs and chunks.
+          # Attic only expires objects by age. This size cap depends on the pinned
+          # schema and counts shared chunks per NAR, so it errs below the limit.
+          # Leave orphaned chunks to Attic's collector.
           services.attic-evict = lib.mkIf (capped != { }) {
             after = [ "atticd.service" ];
             unitConfig.RequiresMountsFor = [ storage ];

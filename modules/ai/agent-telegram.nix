@@ -1,10 +1,4 @@
-# The Telegram bot every agent on a machine reports through: the system side
-# decrypts its secret (nixos, darwin), the home side runs the Telegram-connected
-# session of a coding agent from the agents module. An agent with a channel
-# of its own (Claude Code's plugin) answers there itself, and other sessions
-# never message Telegram: one that needs the user there sends it to this
-# session (SendMessage) to pass on. For the others a bridge runs each message
-# as a turn of theirs.
+# Only one session may poll each bot. Other sessions relay messages through it.
 {
   inputs,
   self,
@@ -14,8 +8,6 @@
 let
   inherit (config) meta;
 
-  # What the nixos and darwin modules share: the option and the secret it
-  # decrypts.
   shared =
     { lib, config, ... }:
     {
@@ -67,22 +59,14 @@ in
     let
       cfg = config.agentTelegram;
 
-      # The coding agent the session runs, from the agents module, which
-      # knows how each one reaches Telegram; nothing here depends on which
-      # it is.
       agent = config.agents.${cfg.agent};
       inherit (agent.telegram) channel;
 
-      # Where the Telegram-connected session runs. Its own directory gives it
-      # its own instructions and its own memory, separate from sessions in
-      # other projects. Every agent shares it, so notes kept here outlive a
-      # switch of agent (Claude's auto memory lives in ~/.claude/projects,
-      # keyed by this path).
+      # A stable working directory keeps agent memory separate from project sessions.
       workingDirectory = "${config.home.homeDirectory}/.local/share/telegram";
 
       session = "telegram";
 
-      # Loads the bot token and chat ID (KEY=VALUE lines) from the agenix secret.
       loadEnv = ''
         set -a
         # shellcheck source=/dev/null
@@ -92,23 +76,11 @@ in
 
       sessionScript = agent.telegram.session { inherit loadEnv workingDirectory; };
 
-      # Keeps the session alive as a Rex session, which the Rex apps can open
-      # like any other. The session lives in the Rex server, not under this
-      # script, so this stays in the foreground for the service manager:
-      # it creates the session and waits for it to end (the inner loop only
-      # restarts the agent), and is itself restarted by launchd/systemd if it
-      # dies. A login shell gives the session the same PATH and env as an
-      # interactive one.
-      #
-      # It never adopts a `telegram` session it finds: after a reboot or a
-      # server restart Rex restores the session with its command dropped, as a
-      # bare shell that would never end. Each agent run starts a new
-      # conversation anyway, so replacing a live one loses nothing.
+      # Rex can restore a bare shell without the agent command. Replace stale
+      # sessions and wait in the foreground so the service manager can supervise them.
       rex = lib.getExe config.programs.rex.package;
-      # On Linux the rex user service owns the server: one this script started
-      # would live in its cgroup, die whenever the service restarts and take
-      # every other session with it. On the Macs the app runs the server, and a
-      # headless Mac mini may not have it open, so start one if needed.
+      # On Linux a server started here would die with this unit and take other
+      # sessions with it. On macOS the Rex app may not be running.
       autostart = lib.boolToString pkgs.stdenv.hostPlatform.isDarwin;
       superviseScript = pkgs.writeShellApplication {
         name = "${cfg.agent}-telegram-supervise";
@@ -127,7 +99,6 @@ in
     in
     {
       imports = [
-        # Every agent `agentTelegram.agent` can name.
         self.modules.homeManager.claude
         self.modules.homeManager.codex
         self.modules.homeManager.antigravity-cli
@@ -161,7 +132,6 @@ in
 
       config = lib.mkMerge [
         {
-          # Its own instructions.
           home.file."${lib.removePrefix "${config.home.homeDirectory}/" workingDirectory}/${agent.instructions}".text =
             ''
               # ${cfg.hostName} assistant

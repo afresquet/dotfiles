@@ -1,5 +1,3 @@
-# Nix-managed HA package (home-assistant-container.packages). Edit here.
-
 automation:
   - id: laundry_done
     alias: Laundry done

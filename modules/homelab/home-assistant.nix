@@ -1,8 +1,6 @@
 { self, ... }:
 {
-  # Apart from the aspect because Caddy serves the Pi's domain with its
-  # Cloudflare certificate, which other hosts have neither the names nor the
-  # token for.
+  # Only the Pi has the DNS credentials for the shared domain.
   flake.modules.nixos.home-assistant-proxy = {
     imports = with self.modules.nixos; [
       home-assistant
@@ -35,7 +33,6 @@
     let
       cfg = config.home-assistant-container;
       dataDir = "/var/lib/home-assistant";
-      # Kept current by `nix run .#update-pins`.
       hacs = lib.importJSON ./hacs.json;
       hacsSrc = pkgs.runCommand "hacs-${hacs.version}" { nativeBuildInputs = [ pkgs.unzip ]; } ''
         unzip -q ${
@@ -46,8 +43,7 @@
         } -d $out
       '';
 
-      # Body of HA's `prometheus:` integration. Drops as the include target so
-      # we own the metric filter declaratively without touching configuration.yaml.
+      # Keep the metric filter declarative without replacing the user's configuration.yaml.
       prometheusYaml = builtins.toFile "ha-prometheus.yaml" ''
         # Managed by the dotfiles flake (the home-assistant aspect). Edit it there.
         filter:
@@ -62,9 +58,7 @@
             - weather
       '';
 
-      # HA packages (https://www.home-assistant.io/docs/configuration/packages/),
-      # one YAML file each, loaded from ${dataDir}/packages. The directory is fully
-      # Nix-owned: it's wiped and repopulated on every start.
+      # The packages directory is replaced on every start. Keep manual YAML elsewhere.
       packagesDir = pkgs.linkFarm "ha-packages" (
         lib.mapAttrsToList (name: path: {
           name = "${name}.yaml";
@@ -72,9 +66,6 @@
         }) cfg.packages
       );
 
-      # Minimal hand-written HA dashboard. No good Prometheus-based HA dashboard
-      # exists on grafana.com (most are InfluxDB). Stored as a static JSON file
-      # so UI edits round-trip via `export-grafana-dashboard`.
       haDashboardJson = ./monitoring/dashboards/home-assistant.json;
     in
     {
@@ -121,14 +112,8 @@
           "d ${dataDir} 0755 root root -"
         ];
 
-        # HA's HomeKit Bridge integration assigns each bridge a TCP port starting
-        # at 21063 and incrementing. mDNS (UDP 5353) is enough for iOS to discover
-        # the bridge, but pairing/communication is TCP — without these open, iOS
-        # sees the announce, gets a connection refused, and shows
-        # "device not accessible". Range covers ~11 bridges, plenty.
-        # Port 8123 is also open on the LAN so devices without Tailscale (e.g.
-        # the TV's Vetro Home Assistant card) can reach HA's REST API (still
-        # gated by a long-lived access token).
+        # HomeKit discovery uses mDNS, but pairing needs a TCP port per bridge.
+        # LAN devices without Tailscale also need direct access to the REST API.
         networking.firewall = {
           allowedTCPPorts = [ 8123 ];
           allowedTCPPortRanges = [
@@ -151,16 +136,12 @@
             "--network=host"
             "--cap-add=NET_ADMIN"
             "--cap-add=NET_RAW"
-            # Place the container payload inside the podman-home-assistant.service
-            # cgroup so cAdvisor's per-unit metrics reflect actual usage.
+            # Keep container usage visible in cAdvisor's per-unit metrics.
             "--cgroups=split"
           ];
         };
 
-        # Sync HACS into the persistent config dir before the container starts.
-        # Bind-mounting from /nix/store would require exposing the store inside
-        # the container; copying keeps the container self-contained and lets HA
-        # treat it as a normal custom_component.
+        # Copy HACS into the writable config directory to avoid mounting the Nix store.
         systemd.services.home-assistant-hacs-install = lib.mkIf cfg.hacs.enable {
           description = "Install HACS into Home Assistant config dir";
           requiredBy = [ "podman-home-assistant.service" ];
@@ -222,12 +203,6 @@
           };
         };
 
-        # ─── Monitoring ───
-        # HA's built-in /api/prometheus endpoint serves metrics for every entity.
-        # Requires a long-lived access token (LLAT) on the scraper + a `prometheus:`
-        # block in HA's config. We own the integration's body declaratively via
-        # an `!include`d sub-file; configuration.yaml gets the include directive
-        # idempotently appended on first run.
         systemd.services.home-assistant-prometheus-config = {
           description = "Install Prometheus integration config for HA";
           requiredBy = [ "podman-home-assistant.service" ];
@@ -272,10 +247,8 @@
           };
         };
 
-        # HA keeps the http integration's settings in .storage/http and ignores
-        # `http:` in YAML once it has migrated it (on its first start), so the
-        # proxy settings are written there, while HA is stopped. A fresh
-        # install has no file until HA's first start: restart it once after.
+        # After migration HA reads proxy settings from .storage/http. Edit it only
+        # while HA is stopped. A new installation needs one restart to pick this up.
         systemd.services.home-assistant-http-config = lib.mkIf (cfg.trustedProxies != [ ]) {
           description = "Set HA's reverse-proxy settings";
           requiredBy = [ "podman-home-assistant.service" ];

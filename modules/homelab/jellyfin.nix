@@ -18,17 +18,12 @@
         jellyfin-admin-password.file = ../../secrets/jellyfin-admin-password.age;
       };
 
-      # Libraries are derived from the enabled *arr apps (Shows, Movies,
-      # Music), on the same folders as before. Plugins stay managed in the UI:
-      # nixflix only removes the ones it installed.
       nixflix.jellyfin = {
         enable = true;
         # The key nixflix's own setup services use, stored as "nixflix";
         # Homepage keeps its own.
         apiKey._secret = config.age.secrets.jellyfin-api-key.path;
-        # The admin nixflix and Seerr log in with. Mutable (the default): an
-        # existing user is left alone, only created when missing. Undeclared
-        # users are kept as they are.
+        # Nixflix creates missing users but leaves existing credentials unchanged.
         users.Alvaro = {
           policy.isAdministrator = true;
           password._secret = config.age.secrets.jellyfin-admin-password.path;

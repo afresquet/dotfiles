@@ -12,18 +12,12 @@
         enable = true;
         remotePlay.openFirewall = true;
         dedicatedServer.openFirewall = true;
-        # Wrapper for resolution and upscailing problems
-        # gamescope %command%
         gamescopeSession.enable = true;
       };
 
-      # Wrapper for optimizations
-      # gamemoderun %command%
       programs.gamemode.enable = true;
 
       environment.systemPackages = with pkgs; [
-        # Wrapper for HUD
-        # mangohud %command%
         mangohud
         protonup-ng
       ];

@@ -1,5 +1,3 @@
-# Tailscale on every machine: the service, plus each platform's way of joining
-# the tailnet with the auth key.
 { inputs, config, ... }:
 let
   inherit (config) meta;
@@ -32,9 +30,7 @@ in
           extraSetFlags = upFlags;
         };
 
-        # Short tailnet names (`ssh pi@home-server`): tailscaled's own search
-        # domain never lands on a host whose resolv.conf another DNS server owns
-        # (the Pi's Pi-hole), so set it for every NixOS host.
+        # When another resolver owns resolv.conf, tailscaled can't install the search suffix.
         networking.search = [ meta.tailnet ];
       };
     };
@@ -56,9 +52,7 @@ in
 
       services.tailscale.enable = true;
 
-      # The open-source tailscaled only installs a supplemental resolver for
-      # ts.net on macOS, no search domain, so short names never get the suffix.
-      # nix-darwin applies it per network service; DNS servers stay from DHCP.
+      # macOS gets a supplemental resolver from tailscaled but no search domain.
       networking = {
         knownNetworkServices = [
           "Ethernet"

@@ -1,5 +1,3 @@
-# Alvaros-Mac-mini: the headless nix-darwin server (Prometheus, Grafana, Loki)
-# and its home config.
 {
   inputs,
   self,
@@ -46,11 +44,14 @@ in
           githubAgent = {
             appId = 5747695;
             concurrency = 4;
+            requiredWorkflows."afresquet/dotfiles" = [
+              "push:Check"
+              "pull_request:Build"
+            ];
           };
 
           monitoring = {
             hosts = [ "Dad-Server" ];
-            # Living room Samsung TV (Vetro Prometheus exporter Shard on the LAN).
             extraScrapeConfigs = [
               {
                 job_name = "samsung-tv";
@@ -61,9 +62,6 @@ in
             extraDashboards.samsung-tv.json = ../../homelab/monitoring/dashboards/samsung-tv.json;
           };
 
-          # Server-mode: this Mini is headless, runs Prometheus/Grafana 24/7, and
-          # should come back from anything (sleep, freeze, power loss) without the
-          # user touching it.
           power = {
             restartAfterPowerFailure = true;
             restartAfterFreeze = true;
@@ -74,18 +72,11 @@ in
             };
           };
 
-          # Auto-login. nix-darwin sets the loginwindow preference; macOS also reads
-          # /etc/kcpassword which holds an obfuscated copy of the password. The
-          # kcpassword file gets created the first time you toggle "Automatic login"
-          # in System Settings → Users & Groups (it needs to know the password). After
-          # that the nix-darwin setting keeps the username pinned across rebuilds.
+          # Enable Automatic Login once in System Settings to create /etc/kcpassword.
+          # nix-darwin can set the username but cannot create that file.
           system.defaults.loginwindow.autoLoginUser = config.system.primaryUser;
 
-          # nix-darwin's power module covers sleep + auto-restart but not these two.
-          # `pmset -a` writes to NVRAM so it sticks across reboots.
-          #   womp 1     wake on magic packet (so anything on the LAN can WoL it)
-          #   powernap 0 disable powernap to avoid weird half-awake states that
-          #              break Tailscale connectivity
+          # nix-darwin lacks these power settings. Power Nap can leave Tailscale unreachable.
           system.activationScripts.postActivation.text = ''
             pmset -a womp 1 powernap 0
             # Headless: nobody searches Spotlight here, so stop mds from indexing
@@ -95,9 +86,7 @@ in
 
           determinateNix = {
             customSettings = {
-              # The Pi kernel and firmware are compiled from source without this
-              # cache (see darwin.base for why it is set for everyone). Ahead of
-              # devenv's, as before.
+              # Without the Pi cache this builder recompiles the kernel and firmware.
               extra-substituters = lib.mkBefore [ "https://nixos-raspberrypi.cachix.org" ];
               extra-trusted-public-keys = lib.mkBefore [
                 "nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI="
@@ -107,16 +96,12 @@ in
               # `alvaros-mac-mini-1`) without trusting a user. The file is root's,
               # mode 600, and is not in this repo.
               secret-key-files = [ "/etc/nix/signing-key.sec" ];
-              # /nix is a case-sensitive APFS volume (installed with
-              # `--case-sensitive`). Nix doesn't detect that and renames colliding
-              # names (terminfo/l -> l~nix~case~hack~1) by default on macOS, and the
-              # native Linux builder reads the store directly and sees the renamed
-              # files, so NixOS initrds built here lose terminfo/l/linux.
+              # This APFS volume is case-sensitive. Nix's default filename rewriting
+              # breaks terminfo paths when the Linux builder reads the store directly.
               use-case-hack = false;
             };
 
-            # The Linux builder VM (Pi images) defaults to 8 GiB / 1 CPU, which gets
-            # the Rust compiler OOM-killed on surrealdb-core. 12 GiB of the Mac's 16.
+            # The default VM runs out of memory compiling surrealdb-core.
             determinateNixd.builder = {
               memoryBytes = 12 * 1024 * 1024 * 1024;
               cpuCount = 4;

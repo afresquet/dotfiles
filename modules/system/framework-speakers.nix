@@ -1,8 +1,5 @@
-# Makes the Framework Laptop 13 (Ryzen 7040) speakers listenable: EasyEffects
-# runs Framework's own preset for them
-# (https://github.com/FrameworkComputer/linux-docs/tree/main/easy-effects).
-# nixos-hardware's `laptop13.audioEnhancement` sounds muffled on them, and a
-# PipeWire filter-chain port of this preset sounded duller than EasyEffects.
+# Framework's speaker preset requires EasyEffects. See
+# https://github.com/FrameworkComputer/linux-docs/tree/main/easy-effects
 let
   speakers = "alsa_output.pci-0000_c1_00.6.analog-stereo";
 
@@ -26,7 +23,6 @@ in
           Window = {
             outputAutoloadingUsesFallback = true;
             outputAutoloadingFallbackPreset = "off";
-            # It only runs in the background; nothing to click on.
             showTrayIcon = false;
           };
           EffectsPipelines.bypass = false;

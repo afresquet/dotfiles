@@ -1,9 +1,3 @@
-# Rex, Superlogical's multiplexer, reached only over SSH: the apps (Mac and
-# iOS, Add Remote Host, ssh://user@host) run the rex command on the host, which
-# reaches the account's Rex server. On Linux that is a user service started at
-# boot; nothing listens on the network. Every home gets the rex command, its
-# terminfo and the ssh guard that keeps TERM=xterm-rex from reaching hosts
-# without the entry; the Macs get the app.
 { inputs, self, ... }:
 {
   flake.modules.nixos.rex =
@@ -28,11 +22,8 @@
       # dial-stdio` failed with nu::shell::external_command.
       environment.systemPackages = [ rex ];
 
-      # Rex (1.0.1) decides whether it can start a program through nushell,
-      # which resuming one in a restored pane needs, by having nu exec a
-      # hardcoded `/bin/echo`. NixOS has only /bin/sh, so the probe fails and
-      # every resume logs `reason=shell_unsupported shell=nu`. Drop once Rex's
-      # probe finds echo on PATH.
+      # Rex probes Nushell with /bin/echo before restoring programs. NixOS lacks
+      # that path. Remove the workaround once Rex looks up echo on PATH.
       systemd.tmpfiles.rules = [ "L+ /bin/echo - - - - ${lib.getExe' pkgs.coreutils "echo"}" ];
 
       assertions = [
@@ -43,8 +34,6 @@
       ];
     };
 
-  # The flake has no nix-darwin module and only packages the CLI; the app is a
-  # signed DMG, so it comes from the cask.
   flake.modules.darwin.rex = {
     imports = [ self.modules.darwin.homebrew ];
 
@@ -64,10 +53,8 @@
       programs.rex = {
         enable = true;
 
-        # Programs that don't report their own session, so Rex detects them in
-        # a pane's foreground and starts them again after a server restart.
-        # `rex.match.any` needs at least one argument, hence the separate bare
-        # rules; a flag (`-x`) stops the restore, since no flags are listed.
+        # Rex needs separate rules for bare commands because rex.match.any
+        # requires at least one argument.
         config = ''
           rex.set("resume.trust.hx", { command = { "hx", rex.match.any }, detect = true })
           rex.set("resume.trust.hx-bare", { command = { "hx" }, detect = true })

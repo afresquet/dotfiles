@@ -1,22 +1,7 @@
 #!/usr/bin/env bash
 # Usage: build-matrix.sh [--changed-since REV] [extra nix eval flags...]
-#
-# Prints the GitHub Actions matrix of every NixOS, nix-darwin and
-# home-manager configuration in the flake, derived from the flake itself so
-# new hosts are picked up without touching the workflows. Each configuration
-# builds on a runner of its own platform, one per job so a desktop closure
-# gets the whole runner disk to itself.
-#
-# Each entry also carries `substituters`, the binary caches the target
-# machine itself downloads from, for cachix-push.sh to leave out what they
-# already serve. A home configuration "user@host" takes its host's: standalone
-# home-manager substitutes through that host's daemon.
-#
-# With --changed-since, only the configurations whose derivation differs
-# between the working tree and REV are listed (an empty `include` when none
-# does), so a change that doesn't alter what a machine runs builds nothing.
-# A configuration REV doesn't have, or a REV that fails to evaluate, counts
-# as changed.
+# Give each closure its own native runner for disk space. Home Manager
+# uses the host daemon's substituters, so it inherits the host's cache list.
 set -euo pipefail
 
 base=""
@@ -25,22 +10,14 @@ if [ "${1:-}" = --changed-since ]; then
   shift 2
 fi
 
-# name -> system for every configuration of one kind.
 systems='cs: builtins.mapAttrs (_: c: c.pkgs.stdenv.hostPlatform.system) cs'
-# name -> substituters of every system configuration of one kind, as the
-# machine's daemon sees them. NixOS lists cache.nixos.org in `substituters`
-# by default; Determinate Nix (both Macs) keeps it built in and only takes
-# `extra-substituters` from customSettings.
+# Determinate Nix keeps cache.nixos.org implicit. NixOS lists it explicitly.
 nixosSubstituters='cs: builtins.mapAttrs (_: c: let s = c.config.nix.settings; in
   (s.substituters or [ ]) ++ (s.extra-substituters or [ ])) cs'
 darwinSubstituters='cs: builtins.mapAttrs (_: c: let s = c.config.determinateNix.customSettings; in
   (s.substituters or [ "https://cache.nixos.org" ]) ++ (s.extra-substituters or [ ])) cs'
-# Every hostname the Pi's Caddy serves (homelab/caddy.nix), which only
-# resolve on the tailnet. Configurations without Caddy contribute none.
 tailnetHosts='cs: builtins.concatLists (builtins.map (c: c.config.reverseProxy.hostnames or [ ])
   (builtins.attrValues cs))'
-# Usage: drvs FLAKE KIND [nix eval flags...]; prints name -> drvPath for
-# every configuration of that kind.
 drvs() {
   local attr
   case $2 in
@@ -64,12 +41,8 @@ matrix=$(jq -cn \
       "aarch64-linux": "ubuntu-24.04-arm",
       "aarch64-darwin": "macos-latest" }[.]
     // error("no runner for \(.)");
-  # By system configuration name, without trailing slashes or duplicates. A
-  # home configuration whose host is not in the flake gets cache.nixos.org
-  # alone, so everything else in its closure is pushed. Only https ones on
-  # a public host: plain http caches and those on $tailnetHosts (Attic,
-  # homelab/attic.nix) are tailnet-only, unreachable from a runner and never
-  # serving the paths of this flake.
+  # Runners can only probe public HTTPS caches. Exclude tailnet hosts even
+  # when they have valid HTTPS certificates.
   def host: ltrimstr("https://") | split("/")[0] | split(":")[0];
   def substituters($kind; $config):
     ($nixosSubst + $darwinSubst

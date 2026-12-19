@@ -1,5 +1,3 @@
-# AirPods battery, listening modes and ear detection, with a tray icon of its
-# own.
 { self, inputs, ... }:
 {
   flake.modules.nixos.pods = {
@@ -9,11 +7,8 @@
     # and ear state while the AirPods are away and auto connects them.
     hardware.bluetooth.settings.General.Experimental = true;
 
-    # pods' mic source records without leaving A2DP. WirePlumber's autoswitch
-    # keeps a loopback source per headset (fed by bluez_capture_internal, so
-    # Waybar's privacy module shows a mic in use whenever something reads it)
-    # that drops the AirPods to the headset profile once an app records from
-    # it.
+    # WirePlumber switches to the headset profile during recording. Pods can
+    # use the microphone while keeping A2DP playback.
     services.pipewire.wireplumber.extraConfig.pods."wireplumber.settings"."bluetooth.autoswitch-to-headset-profile" =
       false;
   };
@@ -30,10 +25,8 @@
         # every stem press, never Next or Previous.
         mpris-proxy = {
           enable = true;
-          # BlueZ binds a connection to the first player registered and never
-          # follows the one in use, so a press could go to an idle player
-          # (and pause-other-players then paused the real one). Register only
-          # playerctld, which proxies whichever player is active.
+          # BlueZ sticks to the first registered player. Register only playerctld
+          # so headset controls follow the active player.
           package = pkgs.bluez.overrideAttrs (old: {
             postPatch = (old.postPatch or "") + ''
               substituteInPlace tools/mpris-proxy.c --replace-fail \

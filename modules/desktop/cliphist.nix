@@ -11,11 +11,8 @@
       cliphist = lib.getExe config.services.cliphist.package;
       rofi = lib.getExe config.programs.rofi.package;
 
-      # Rofi list of past copies (newest first). Enter copies the entry again,
-      # Delete removes it and reopens the list, Escape leaves the clipboard
-      # alone. Rofi returns exit code 10 for its first custom key; Delete is
-      # freed from deleting characters (Control+d still does).
-      # The `|| rc=$?` keeps errexit from exiting on rofi's non-zero codes.
+      # Rofi returns 10 for the custom Delete key. Capture the status before
+      # errexit treats cancellation or deletion as a failure.
       picker = pkgs.writeShellApplication {
         name = "clipboard-history";
         text = ''
@@ -55,7 +52,6 @@
         };
       };
 
-      # Records everything copied (text and images); SUPER + SHIFT + V picks.
       config = {
         services.cliphist.enable = true;
         home.packages = [ picker ];

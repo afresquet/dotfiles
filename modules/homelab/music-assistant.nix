@@ -11,12 +11,6 @@
         self.modules.nixos.dashboard
       ];
 
-      # Plays the Navidrome library on the speakers: AirPlay (the HomePod) and
-      # Sonos. The Navidrome account and the speakers are set up in its UI
-      # (README §12). The official image, not the nixpkgs module: it updates
-      # along with the Home Assistant container, whose integration has to keep
-      # up with its version, and unstable's module (stable's Music Assistant is
-      # behind) needs a newer Avahi module than the Pi's.
       virtualisation.oci-containers.containers.music-assistant = {
         image = "ghcr.io/music-assistant/server:latest";
         volumes = [ "${dataDir}:/data" ];
@@ -29,10 +23,6 @@
 
       systemd.tmpfiles.rules = [ "d ${dataDir} 0750 root root -" ];
 
-      # The ports nixpkgs' module opens for it: the stream port the speakers
-      # fetch the audio from, and AirPlay's (libraop's audio and timing use
-      # random high UDP ports). Plus its web UI and API, so the apps reach it at
-      # home without Tailscale.
       networking.firewall = {
         allowedTCPPorts = [
           8095

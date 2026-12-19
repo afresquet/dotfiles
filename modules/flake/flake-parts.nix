@@ -1,5 +1,3 @@
-# The flake's frame: which systems get packages, apps and checks, and the
-# outputs host files define.
 {
   inputs,
   lib,
@@ -9,10 +7,8 @@
 let
   inherit (lib) mkOption types;
 
-  # Every aspect is published as a module keyed by its name, so importing it
-  # from several aspects and hosts evaluates it once. This is flake-parts'
-  # `flakeModules.modules` (extras/modules.nix) plus the `key` it leaves as a
-  # TODO; without it a second import defines everything twice.
+  # The pinned flake-parts module leaves keys unset. Stable keys prevent
+  # multiple imports of an aspect from duplicating its definitions.
   publish =
     class: name: module:
     { ... }:

@@ -1,6 +1,3 @@
-# Rex Rune, an unofficial native Linux client for Rex: it attaches to a Rex
-# server (the local one the rex command starts, or another host over SSH or
-# HTTPS) without starting or stopping it.
 { inputs, self, ... }:
 {
   flake.modules.nixos.rex-rune.nix.settings = {

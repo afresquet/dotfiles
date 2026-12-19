@@ -1,8 +1,8 @@
 # AGENTS.md
 
 Guidance for AI agents working in this repository. It is a Nix flake that
-configures five machines: two NixOS desktops, a Raspberry Pi home server, a
-Mac mini and a work MacBook, both on nix-darwin. `README.md` has the
+configures six machines: two NixOS desktops, a Raspberry Pi home server,
+Dad’s NixOS server (no home config), a Mac mini and a work MacBook, both on nix-darwin. `README.md` has the
 host table and layout overview; this file is about how to change things
 without breaking them.
 
@@ -30,9 +30,24 @@ without breaking them.
   `build.yml` builds the configurations whose derivation a push to main
   changes (pushing them to Cachix); on a PR it waits for approval of the
   `build` environment.
-- Formatting and lint are enforced. Run `nix fmt` after editing Nix files;
-  the checks must pass before you report done (locally through iets, see
-  below; CI runs them with `nix flake check`).
+- Run `nix fmt` after editing Nix files. Before reporting any change done,
+  run the full `nix run .#iets -- build .#checks` suite on the final tree.
+  All regression tests, configuration evaluations and lint checks must pass.
+  Report the pass count and any failures or skipped checks.
+
+## Regression tests
+
+- For a bug fix, add a test that reproduces the failure and passes with the
+  fix. For new or changed behavior, add or update tests for the expected
+  outcome and relevant failure paths. If a case requires live hardware or
+  credentials, test what can be simulated and report what remains unverified.
+- Extend the relevant suite in `tests/` or `modules/flake/tests.nix`. Register
+  new suites under `checks` so both iets and CI run them. Use temporary
+  repositories, fixtures and mocks to keep tests offline and isolated.
+- Targeted runs are useful during development. For the final run, verify
+  that every suite declared in `modules/flake/tests.nix` appears in the
+  output. A missing suite is a failed verification even if iets exits zero.
+  Never skip, remove or weaken a check just to get a passing run.
 
 ## Verifying a change
 
@@ -53,6 +68,8 @@ the fast loop; if the two ever disagree, trust Nix. iets walks `.#checks` as
 `[A-Za-z_][A-Za-z0-9-_+]*`, which is why check names carry no `@` or `.`;
 make sure it reports as many built as there are checks.
 
+The regression checks cover the GitHub agent, Telegram bridge, checkout
+sync, upgrade gate, backups and monitoring.
 The checks run the formatters and linters (nixfmt, statix, deadnix,
 shellcheck, shfmt, actionlint) and evaluate every configuration, NixOS,
 nix-darwin and home-manager alike, through one `eval-<kind>-<name>` check per
@@ -278,6 +295,7 @@ unstable).
   it in the file's `let` (`inherit (config) meta;`), because a module's own
   `config` argument shadows it. Today: `meta.user` (login and display name),
   `meta.tailnet` (MagicDNS suffix),
+  `meta.macMiniAddress` (for Dad-Server without MagicDNS),
   `meta.repo` (the GitHub flake nh and auto-upgrade use), `meta.agent` (the
   default coding agent of the Telegram session and the GitHub agent), `meta.keyboard`
   (XKB settings SDDM and Hyprland use), `meta.font`, `meta.ports` (the Mac mini's monitoring daemons), `meta.wallpaper`,
@@ -342,10 +360,10 @@ aspect; `dashboards/` holds the JSON that services point at.
 ### Workspaces
 
 Hyprland named workspaces are declared once in `hyprland.workspaces` (icon +
-`extraRules`) in `modules/desktop/hyprland/hyprland.nix`; Waybar icons and workspace
+`extraRules`) in `modules/desktop/hyprland/workspaces.nix`; Waybar icons and workspace
 rules derive from it. Hosts set `hyprland.monitors` and per-monitor rules
 through `hyprland.workspaces.<name>.extraRules`. Keybinds and launch commands
-live in the `bind` section of the same file.
+live in the `bind` section of `keybinds.nix`.
 
 ### Overlays and version pins
 
@@ -410,7 +428,18 @@ holds public keys only; aspects and hosts read them as `config.meta.keys`.
   `config = { … }` wrapper. A set with a single key is written as a path
   (`options.pihole = { … }`, `home.packages = [ … ]`), but several keys stay
   grouped under their common prefix rather than repeated as dotted paths.
-- Comments explain why, not what: the reason a workaround exists, the upstream
-  issue number, what breaks without it. Keep that standard.
 - Commit messages are short lowercase summaries (`hyprland keybinds`,
   `flake update`), no attribution trailers.
+
+### Comments
+
+- Add a comment only when it helps the next reader make a decision the code
+  alone can't explain. Useful examples include an ordering dependency, a
+  security boundary, or the failure a workaround prevents.
+- Keep it short and next to the relevant code. Include a version, hardware
+  detail or upstream issue only when it helps diagnose the problem or tells
+  the reader when the workaround can be removed.
+- Skip narration, headings that repeat names, change history and incidental
+  examples. Keep setup instructions in the relevant README or runbook.
+- Review nearby comments whenever you change code. Remove redundant ones,
+  correct stale explanations and preserve tool directives and safety warnings.

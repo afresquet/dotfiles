@@ -14,7 +14,6 @@
 
       age.secrets.navidrome-password.file = ../../secrets/navidrome-password.age;
 
-      # Serves Aurral's library, /mnt/hdd/media/music.
       nixflix.navidrome = {
         enable = true;
         # The admin nixflix logs in with. Mutable (the default): the password
@@ -28,8 +27,6 @@
         # without Tailscale; nixflix binds it to localhost unless told otherwise.
         openFirewall = true;
         settings = {
-          # Anonymous telemetry — off by default in the module but make it
-          # explicit here so a future upstream flip doesn't silently turn it on.
           EnableInsightsCollector = false;
           Address = "0.0.0.0";
         };

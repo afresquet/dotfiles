@@ -16,8 +16,7 @@
       url = "github:nixos/nixos-hardware/master";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # Deliberately not following nixpkgs: it pins the stable release its
-    # binary cache is built against, and the Pi can't afford to build.
+    # Keep the Pi's stable nixpkgs pin to reuse its binary cache.
     nixos-raspberrypi.url = "github:nvmd/nixos-raspberrypi";
     home-manager = {
       url = "github:nix-community/home-manager";
@@ -88,14 +87,10 @@
     # Deliberately not following nixpkgs: its Rust toolchain pin is the one
     # its CI tests.
     iets.url = "github:numtide/iets";
-    # Imports every .nix file under modules/ as a flake-parts module.
     import-tree.url = "github:vic/import-tree";
   };
 
-  # Every .nix file under modules/ is a flake-parts module, except the
-  # generated hardware configs: those are plain NixOS modules their host file
-  # imports, kept verbatim from nixos-generate-config. See AGENTS.md for the
-  # layout.
+  # Generated hardware files are ordinary NixOS modules imported by their hosts.
   outputs =
     inputs:
     inputs.flake-parts.lib.mkFlake { inherit inputs; } (

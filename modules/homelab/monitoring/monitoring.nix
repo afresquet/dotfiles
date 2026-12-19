@@ -1,6 +1,3 @@
-# Prometheus, Grafana and Loki: exporters and dashboards declared on the Pi
-# (nixos), the server stack on the Mac mini (darwin), which reads the Pi's
-# declarations through piConfig.
 {
   inputs,
   self,
@@ -24,10 +21,6 @@ in
       ];
 
       config = {
-        # ───────────────────────── Reverse proxy to Mac ─────────────────────────
-        # When the Mac Mini is running Prometheus + Grafana, expose them under
-        # the same <service>.<domain> scheme as everything else by proxying through
-        # Caddy on the Pi.
         reverseProxy.services = {
           grafana = {
             upstream = "${cfg.serverHost}:${toString ports.grafana}";
@@ -43,10 +36,7 @@ in
             name = "Grafana";
             icon = "grafana.png";
             description = "Metrics dashboards";
-            # Homepage's grafana widget only does basic auth (username+password,
-            # base64'd into Authorization: Basic). Grafana service-account tokens
-            # want Bearer auth, so we use the admin user's real password instead.
-            # `version: 2` is required for Grafana > 10.4 (we're on 13).
+            # Homepage only supports basic auth here, so a Grafana bearer token won't work.
             widget = {
               type = "grafana";
               version = 2;
@@ -94,10 +84,6 @@ in
           '';
         };
 
-        # prometheus.nix, grafana.nix and loki.nix contribute their datasource
-        # yaml through this (and their users through daemonUsers), so each
-        # daemon's wiring stays in its own file.
-
         datasources = lib.mkOption {
           type = lib.types.attrsOf lib.types.path;
           default = { };
@@ -110,33 +96,22 @@ in
       };
 
       config = {
-        # The Pi declares its exporters, dashboards and probe URLs; the server
-        # stack here reads them from its evaluated config.
         _module.args.piConfig = self.nixosConfigurations.Home-Server.config;
 
-        # HA's long-lived access token; Prometheus reads it via bearer_token_file
-        # in the home-assistant scrape job (see prometheus.nix).
         age.secrets.home-assistant-llat = {
           file = ../../../secrets/home-assistant-llat.age;
           owner = "prometheus";
         };
 
-        # Grafana admin password; read by `export-grafana-dashboard` to round-trip
-        # UI edits via the Grafana HTTP API.
         age.secrets.grafana-password = {
           file = ../../../secrets/grafana-password.age;
           owner = config.system.primaryUser;
         };
 
-        # Round-trip dashboard edits made in Grafana's UI back into the flake.
-        # Lives here (with the rest of the Grafana wiring) rather than in the
-        # mac-mini host config because it's only useful where Grafana runs.
         environment.systemPackages = [ pkgs.export-grafana-dashboard ];
 
-        # Prometheus and Loki have no authentication and all three daemons bind
-        # 0.0.0.0 so loopback datasources and Tailscale traffic both work. A
-        # dedicated pf anchor blocks LAN access to only those ports while
-        # leaving loopback, Tailscale (CGNAT + ULA) and every other port alone.
+        # Prometheus and Loki lack authentication. Restrict the listeners to
+        # loopback and Tailscale without changing unrelated firewall rules.
         environment.etc =
           let
             portList = lib.concatMapStringsSep ", " toString [

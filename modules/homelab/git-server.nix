@@ -8,7 +8,6 @@
       ...
     }:
     let
-      # SSH, opened on the tailnet interface only.
       port = 23231;
       # Admin access. Checked live against the config on every connection, so
       # removing a key from the user revokes it. Every other key is anonymous,
@@ -33,7 +32,6 @@
             listen_addr = ":${toString port}";
             public_url = "ssh://home-server:${toString port}";
           };
-          # SSH only: the git daemon and HTTP transports would be extra ways in.
           git.enabled = false;
           http.enabled = false;
         };
@@ -68,9 +66,7 @@
 
       networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ port ];
 
-      # Daily snapshots on the HDD. Each one is a full tree, but unchanged files
-      # are hardlinks to the previous snapshot, so they cost almost nothing.
-      # Snapshots (not a mirror) so a deleted or force-pushed repo is recoverable.
+      # Hard links keep daily snapshots cheap while preserving deleted or force-pushed repositories.
       systemd.services.git-server-backup =
         let
           backupScript = pkgs.writeShellApplication {
@@ -78,41 +74,19 @@
             runtimeInputs = [
               pkgs.coreutils
               pkgs.rsync
+              pkgs.git
+              pkgs.systemd
+              pkgs.findutils
               pkgs.sqlite
             ];
             text = ''
               # DynamicUser keeps the real data under /var/lib/private.
               src=/var/lib/private/soft-serve
               dest=${lib.escapeShellArg backup.dir}
-              today=$(date +%F)
-              partial="$dest/$today.partial"
-              mkdir -p "$dest"
-
-              tmp=$(mktemp -d)
-              trap 'rm -rf "$tmp" "$partial"' EXIT
-              # Consistent copy of the live DB rather than whatever rsync catches.
-              sqlite3 -cmd ".timeout 30000" "$src/soft-serve.db" ".backup '$tmp/soft-serve.db'"
-
-              link=()
-              if [ -d "$dest/latest" ]; then
-                link=(--link-dest="$dest/latest")
-              fi
-              rsync -a --delete "''${link[@]}" \
-                --exclude='soft-serve.db*' \
-                "$src/" "$partial/"
-              cp "$tmp/soft-serve.db" "$partial/"
-              rm -rf "''${dest:?}/$today"
-              mv "$partial" "$dest/$today"
-              ln -sfn "$today" "$dest/latest"
-
-              # By name: rsync -a copies the source's mtimes onto the snapshot dirs.
-              cutoff=$(date -d "-${toString backup.keepDays} days" +%F)
-              for snap in "$dest"/????-??-??; do
-                if [ -d "$snap" ] && [[ "$(basename "$snap")" < "$cutoff" ]]; then
-                  rm -rf "$snap"
-                fi
-              done
-            '';
+              keepDays=${toString backup.keepDays}
+              marker=/run/git-server-backup/restart
+            ''
+            + builtins.readFile ./git-server-backup.sh;
           };
         in
         {
@@ -120,7 +94,10 @@
           unitConfig.RequiresMountsFor = [ backup.dir ];
           serviceConfig = {
             Type = "oneshot";
+            RuntimeDirectory = "git-server-backup";
             ExecStart = lib.getExe backupScript;
+            # Also restore service after a timeout or a killed backup process.
+            ExecStopPost = "${lib.getExe' pkgs.bash "bash"} -c 'if test -f /run/git-server-backup/restart; then ${lib.getExe' pkgs.systemd "systemctl"} --no-block start soft-serve.service; fi'";
           };
         };
 

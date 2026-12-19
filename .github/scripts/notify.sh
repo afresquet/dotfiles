@@ -1,15 +1,7 @@
 #!/usr/bin/env bash
-# Usage:
-#   notify.sh find <title>             print the number of the open issue titled <title>
-#   notify.sh issue <title>            body on stdin; comment on that issue, or open
-#                                      it labelled `agent` for the Mac mini's GitHub
-#                                      agent; prints the issue's URL
-#   notify.sh close <title> <comment>  close that issue, if open
-#   notify.sh telegram <text>          message the TELEGRAM_CHAT_ID chat
-#
-# The issue commands need GH_TOKEN and GH_REPO. Telegram is skipped unless
-# TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set, and a failed send only
-# warns: a notification must never fail the run it reports on.
+# Usage: notify.sh find <title> | issue <title> | close <title> <comment> | telegram <text>
+# Issue commands use GH_TOKEN and GH_REPO. The issue body comes from stdin.
+# Telegram is optional and delivery failures must not fail the workflow.
 set -euo pipefail
 
 find_issue() {
@@ -27,7 +19,6 @@ case "${1:-}" in
       gh issue comment "$n" --body "$body" >/dev/null
       gh issue view "$n" --json url --jq .url
     else
-      # Only if missing (it fails when the label exists); leaves yours alone.
       gh label create agent --color de7356 \
         --description "To be handled by an agent" >/dev/null 2>&1 || true
       gh issue create --title "$2" --body "$body" --label agent

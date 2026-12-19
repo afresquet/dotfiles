@@ -1,14 +1,8 @@
-"""Telegram for a coding agent without a channel of its own (Codex,
-Antigravity): polls the bot for the one allowed chat's messages, runs each as
-the next turn of one ongoing conversation, and sends the answer back.
-
-Run from the session's directory as `telegram-bridge <agent> <its exe>`, with
-TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in the environment. `/new` starts a
-fresh conversation.
-"""
+"""Run one persistent conversation for the configured Telegram chat. Send /new to reset it."""
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import time
@@ -18,8 +12,7 @@ from pathlib import Path
 AGENT, EXE = sys.argv[1:3]
 TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 CHAT = os.environ["TELEGRAM_CHAT_ID"]
-# The conversation every message continues. One per agent: the directory is
-# shared, and one agent's ID means nothing to another.
+# Agents share a directory but use incompatible conversation IDs.
 CONVERSATION = Path(f"conversation-{AGENT}")
 OFFSET = Path(f"offset-{AGENT}")
 TURN_TIMEOUT = 1800
@@ -37,12 +30,6 @@ def telegram(method, patience=30, **params):
     )
     with urllib.request.urlopen(req, timeout=patience) as r:
         return json.load(r)["result"]
-
-
-def send(text):
-    # Telegram's limit is 4096 characters a message.
-    for i in range(0, len(text), 4000):
-        telegram("sendMessage", chat_id=CHAT, text=text[i:i + 4000])
 
 
 def failure(run):
@@ -97,46 +84,81 @@ def antigravity(text, conversation):
 TURN = {"codex": codex, "antigravity": antigravity}[AGENT]
 
 
-def handle(text):
-    if text.strip() == "/new":
-        CONVERSATION.unlink(missing_ok=True)
-        send("Started a new conversation.")
-        return
-    telegram("sendChatAction", chat_id=CHAT, action="typing")
-    conversation = CONVERSATION.read_text().strip() if CONVERSATION.exists() else ""
-    reply, conversation = TURN(text, conversation)
-    if conversation:
-        CONVERSATION.write_text(conversation)
-    send(reply.strip() or "(no answer)")
+def inbox():
+    # Keep offsets and messages in one transaction. Import the old files once.
+    db = sqlite3.connect(f"inbox-{AGENT}.sqlite")
+    db.execute("PRAGMA secure_delete = ON")
+    db.execute("CREATE TABLE IF NOT EXISTS cursor (id INTEGER PRIMARY KEY, offset INTEGER, conversation TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, body TEXT, reply TEXT)")
+    with db:
+        if not db.execute("SELECT 1 FROM cursor").fetchone():
+            offset = int(OFFSET.read_text().strip()) if OFFSET.exists() else 0
+            conversation = CONVERSATION.read_text().strip() if CONVERSATION.exists() else ""
+            db.execute("INSERT INTO cursor VALUES (1, ?, ?)", (offset, conversation))
+    return db
+
+
+def enqueue(db, updates):
+    with db:
+        for update in updates:
+            uid = update["update_id"]
+            message = update.get("message") or {}
+            if str(message.get("chat", {}).get("id")) == CHAT and message.get("text"):
+                db.execute("INSERT OR IGNORE INTO messages(id, body) VALUES (?, ?)", (uid, message["text"]))
+            db.execute("UPDATE cursor SET offset = ?", (uid + 1,))
+
+
+def deliver(db):
+    row = db.execute("SELECT id, body, reply FROM messages ORDER BY id LIMIT 1").fetchone()
+    if not row:
+        return False
+    uid, text, reply = row
+    if reply is None:
+        conversation, = db.execute("SELECT conversation FROM cursor").fetchone()
+        if text.strip() == "/new":
+            reply, conversation = "Started a new conversation.", ""
+        else:
+            try:
+                telegram("sendChatAction", chat_id=CHAT, action="typing")
+            except Exception:
+                pass  # The typing indicator is optional.
+            # A crash inside a turn leaves its external effects unknown. Tell
+            # the owner instead of silently running the command a second time.
+            with db:
+                db.execute("UPDATE messages SET reply = ? WHERE id = ?", ("Turn interrupted. Check its effects before resending.", uid))
+            try:
+                reply, conversation = TURN(text, conversation)
+            except Exception as e:
+                reply = f"I failed: {redact(e)}"
+        reply = redact(reply.strip() or "(no answer)")
+        with db:
+            db.execute("UPDATE cursor SET conversation = ?", (conversation,))
+            db.execute("UPDATE messages SET body = NULL, reply = ? WHERE id = ?", (reply, uid))
+    while reply:
+        telegram("sendMessage", chat_id=CHAT, text=reply[:4000])
+        reply = reply[4000:]
+        with db:
+            if reply:
+                db.execute("UPDATE messages SET reply = ? WHERE id = ?", (reply, uid))
+            else:
+                db.execute("DELETE FROM messages WHERE id = ?", (uid,))
+    return True
 
 
 def main():
-    offset = int(OFFSET.read_text().strip()) if OFFSET.exists() else 0
+    os.umask(0o077)
+    db = inbox()
     while True:
         try:
-            # A long poll: Telegram holds the request until a message comes.
-            updates = telegram("getUpdates", patience=70, offset=offset, timeout=50, allowed_updates=["message"])
-        except Exception as e:
-            print(f"getUpdates: {redact(e)}", flush=True)
-            time.sleep(5)
-            continue
-        for update in updates:
-            offset = update["update_id"] + 1
-            OFFSET.write_text(str(offset))
-            message = update.get("message") or {}
-            # Only the owner's chat; anyone else's messages are dropped.
-            if str(message.get("chat", {}).get("id")) != CHAT or not message.get("text"):
+            if deliver(db):
                 continue
-            print(f"> {message['text']}", flush=True)
-            try:
-                handle(message["text"])
-            except Exception as e:
-                err = redact(e)
-                print(f"failed: {err}", flush=True)
-                try:
-                    send(f"I failed: {err}")
-                except Exception:
-                    pass
+            offset, = db.execute("SELECT offset FROM cursor").fetchone()
+            updates = telegram("getUpdates", patience=70, offset=offset, timeout=50, allowed_updates=["message"])
+            enqueue(db, updates)
+        except Exception as e:
+            print(f"Telegram: {redact(e)}", flush=True)
+            time.sleep(5)
 
 
-main()
+if __name__ == "__main__":
+    main()

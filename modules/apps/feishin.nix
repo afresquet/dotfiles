@@ -1,5 +1,4 @@
 {
-  # Navidrome client.
   flake.modules.homeManager.feishin =
     { pkgs, ... }:
     {

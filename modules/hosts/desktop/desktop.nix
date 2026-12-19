@@ -1,4 +1,3 @@
-# Alvaro-Desktop: the NixOS desktop and its home config.
 {
   inputs,
   self,

@@ -12,11 +12,8 @@
       wlogout = config.programs.wlogout.package;
       icons = "${wlogout}/share/wlogout/icons";
 
-      # wlogout sizes buttons from pixel margins, so when the compositor can
-      # tell the focused monitor's size, center two rows of three 200px
-      # squares (20px apart) on it; otherwise keep wlogout's default margins.
-      # The CSS keeps each button exactly that size: no padding, border
-      # counted in.
+      # wlogout sizes buttons from margins. Keep the CSS box size in sync with
+      # this calculation so the grid stays centered on the focused output.
       args = "-b 3 -c 20 -r 20";
       size = config.wlogout.focusedOutputSize;
       launcher = pkgs.writeShellApplication {
@@ -100,8 +97,6 @@
             }
           ];
 
-          # Matches rofi and swaync: dark blurred backdrop, base01 cards with
-          # 16px corners, blue accent on focus. Shut down is red on focus.
           style = ''
             * {
               background-image: none;

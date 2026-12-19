@@ -1,6 +1,3 @@
-# Home-Server: the Raspberry Pi 5. Its system runs the stable nixpkgs that
-# nixos-raspberrypi pins (for its binary cache); its home config uses unstable,
-# which has packages stable lacks (claude-code, hunk).
 {
   inputs,
   self,
@@ -45,8 +42,7 @@ in
           system.primaryUser = "pi";
 
           agentTelegram.secretFile = ../../../secrets/agent-telegram-home-server.age;
-          # The harvest project (fresquet-harvest-system), substituted by the Mac
-          # mini. Public: only the tailnet reaches Attic, so pulls need no token.
+          # Attic is tailnet-only, so the builder can pull without a token.
           attic.caches.fhs = {
             public = true;
             retention = "30 days";
@@ -66,7 +62,6 @@ in
             };
           };
           reverseProxy.services = {
-            # The Dune Weaver table's web UI, on the LAN (HA talks to it by IP).
             dune-weaver.upstream = "192.168.0.37:80";
             home-assistant-dad.upstream = "dad-server.${tailnet}:8123";
           };
@@ -75,9 +70,7 @@ in
             fireTvAddress = "192.168.0.135";
           };
           zigbee.device = "/dev/serial/by-id/usb-ITead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_121080dc0ca1ef11824eaaa361ce3355-if00-port0";
-          # `extraUpFlags` is only applied when an unauthenticated node runs
-          # `tailscale up`. Reconcile routes on every activation for an already
-          # authenticated server as well.
+          # extraUpFlags only runs during enrollment. Reconcile routes on existing nodes too.
           services.tailscale = {
             useRoutingFeatures = "server";
             extraSetFlags = [
@@ -86,13 +79,9 @@ in
           };
 
           nixpkgs.overlays = [
-            # The Pi's system runs the stable nixpkgs nixos-raspberrypi pins (for its
-            # kernel cache), but these services move fast and stable lags well behind
-            # (Jellyfin 10.11 on stable vs 12.x here). Take them from the unstable
-            # `nixpkgs` input instead. Not safe to drop until stable catches up: these
-            # apps migrate their databases forward, and going back to stable's older
-            # versions would downgrade them. pihole-exporter is here for 1.3's fix
-            # of scrapes that stall after one times out (stable has 1.2).
+            # Keep the cached Pi kernel on stable. These services migrate their databases
+            # forward, so switching back requires compatible versions. The newer Pi-hole
+            # exporter also recovers from scrape timeouts.
             (
               final: _:
               let
@@ -114,9 +103,7 @@ in
             )
           ];
 
-          # Hand DNS over to Pi-hole (so the Pi resolves *.ts.net via the dnsmasq
-          # forwarder we add in pihole.nix). Without this, NetworkManager would
-          # rewrite resolv.conf with the router's DNS on every link change.
+          # Let Pi-hole handle MagicDNS forwarding without NetworkManager replacing the resolver.
           networking.networkmanager.dns = "none";
           networking.nameservers = [ "127.0.0.1" ];
 
@@ -128,11 +115,7 @@ in
             config.age.secrets.desktop-mac.file
           ];
 
-          # Headless: nobody is around to reboot it for a kernel update.
-          # Upgrade (and so possibly reboot) only overnight, checking hourly so a
-          # flake.lock committed during the day still lands that night. The reboot
-          # window catches a boot-time catch-up run: that one still switches, but
-          # the new kernel waits for the next reboot.
+          # Check throughout the reboot window so a late update can still land overnight.
           autoUpgrade = {
             allowReboot = true;
             dates = "02..05:00";
@@ -142,47 +125,27 @@ in
             upper = "06:00";
           };
 
-          # Raspberry Pi kernels ship with the memory cgroup controller disabled by
-          # default to save a few % of overhead. Without it, /sys/fs/cgroup/.../memory.*
-          # files don't exist, so cAdvisor and systemd_exporter report 0 for all
-          # container/unit memory metrics. Re-enabling requires a reboot.
+          # The Pi kernel disables memory cgroups by default. Without them the
+          # exporters report zero memory usage for every unit and container.
           boot.kernelParams = [
             "cgroup_enable=memory"
             "cgroup_memory=1"
-            # Silent full-system freezes (journal just stops) started with the
-            # 6.18.59 kernel, three in three days. Pi 5 + NVMe reports with the
-            # same symptom point at NVMe/PCIe power saving
-            # (home-assistant/operating-system#5098), so the drive and link stay
-            # out of low-power states. The Pi has been stable with this, so it
-            # stays on for good rather than being retested on each kernel bump.
+            # Disabling NVMe and PCIe power saving stopped hard freezes on this Pi 5.
+            # See home-assistant/operating-system#5098.
             "nvme_core.default_ps_max_latency_us=0"
             "pcie_aspm=off"
-            # The USB hard drive (Toshiba Canvio, 0480:0900) resets its link
-            # every few hours on UAS, with UDMA CRC errors and the odd failed
-            # read; another port didn't help. `u` makes it use usb-storage
-            # instead: a bit slower, plenty for streaming. Check with
-            # `ls /sys/bus/usb/drivers/usb-storage/` (should list 2-1:1.0).
+            # The USB disk resets under UAS and drops reads. Force usb-storage for this bridge.
             "usb-storage.quirks=0480:0900:u"
           ];
 
-          # Turn partial hangs into a reboot as well: the kernel panics on a soft
-          # lockup or a task stuck in D state (e.g. blocked on storage) for 120s,
-          # and reboots 10s after any panic instead of sitting there forever. The
-          # hardware watchdog below covers hard lockups.
           boot.kernel.sysctl = {
             "kernel.softlockup_panic" = 1;
             "kernel.hung_task_panic" = 1;
             "kernel.panic" = 10;
           };
-          # Silences the 26.11 default-change warning on stateVersion 25.05.
           boot.zfs.forceImportRoot = false;
 
-          # Disable the system-wide NSS cache daemon (nsncd). It runs in the host's
-          # network namespace and resolves all NSS lookups via the host's resolv.conf,
-          # which means services inside the VPN namespace (qBittorrent, slskd) end
-          # up using the ISP's DNS (Livebox) and inheriting its torrent-site DNS
-          # poisoning. Without nscd, each process does its own NSS lookups in its own
-          # network namespace.
+          # nscd resolves in the host namespace, bypassing the VPN's DNS settings.
           services.nscd.enable = false;
           system.nssModules = lib.mkForce [ ];
           # avahi.nix enables nssmdns, which would otherwise leave mdns*_minimal
@@ -191,9 +154,7 @@ in
             nssmdns4 = lib.mkForce false;
             nssmdns6 = lib.mkForce false;
           };
-          # The VPN-confined units (qBittorrent, slskd, the WireGuard exporter) have
-          # InaccessiblePaths=/run/nscd, which assumes nscd is running. Create an
-          # empty target so their mount-namespace setup succeeds.
+          # VPN units mask /run/nscd. Their mount namespaces need the path even with nscd disabled.
           systemd.tmpfiles.rules = [ "d /run/nscd 0755 root root -" ];
 
           fileSystems."/mnt/hdd" = {
@@ -205,18 +166,12 @@ in
             ];
           };
 
-          # zram first: compressed RAM-backed swap absorbs memory-pressure spikes
-          # without touching disk. With 8 GiB RAM and zstd, 50% gives ~4 GiB of zram
-          # which typically holds ~10-12 GiB of cold pages.
           zramSwap = {
             enable = true;
             algorithm = "zstd";
             memoryPercent = 50;
           };
 
-          # Disk swapfile on the NVMe as a backstop for whatever zram can't hold.
-          # Lower priority than zram (NixOS gives zram priority 5 by default), so the
-          # kernel only spills here once zram is full.
           swapDevices = [
             {
               device = "/var/lib/swapfile";
@@ -224,11 +179,8 @@ in
             }
           ];
 
-          # smartd sends SMART ENABLE to every drive it monitors at startup. The
-          # USB hard drive shipped with SMART disabled, which left smartctl_exporter
-          # failing with exit status 4 and no health metrics for it. Listed by id
-          # rather than autodetected because the USB drive needs `-d sat` to be
-          # reached through its bridge.
+          # smartd enables SMART at startup so the exporter can read the USB disk.
+          # Its bridge requires explicit SAT passthrough.
           services.smartd = {
             enable = true;
             autodetect = false;
@@ -242,9 +194,7 @@ in
             ];
           };
 
-          # Arm the hardware watchdog: a hard freeze (kernel lockup, no log) then
-          # reboots on its own instead of waiting for someone to pull the plug.
-          # 15s is the BCM2835 watchdog's maximum.
+          # The hardware watchdog can recover a hung kernel when software watchdogs cannot.
           systemd.settings.Manager.RuntimeWatchdogSec = "15s";
 
           users.users.${config.system.primaryUser} = {

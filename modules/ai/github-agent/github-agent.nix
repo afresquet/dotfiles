@@ -1,9 +1,5 @@
-# The GitHub agent: a GitHub App that works on issues and PRs labelled
-# `agent` in every repo it's installed on. Its webhook reaches this Mac through
-# Tailscale Funnel; the dispatcher (github_agent.py) runs as the `agent` user,
-# keeps the repos it works on under its own home, asks on the thread when the
-# request isn't clear, posts its plan on an issue and opens a PR once the
-# issue is labelled `agent:plan-approved`. README.md is the runbook.
+# The dispatcher holds the GitHub credentials. Agent sessions run separately
+# under the restrictions below. See README.md for setup.
 {
   inputs,
   self,
@@ -15,7 +11,6 @@ let
   user = "agent";
   home = "/Users/${user}";
   stateDir = "${home}/state";
-  # The dispatcher listens here on localhost; the Funnel forwards to it.
   port = 9871;
   funnelPort = 8443;
   funnelPath = "/github-webhook";
@@ -56,15 +51,9 @@ in
         ++ cfg.packages;
       path = "${lib.makeBinPath tools}:/nix/var/nix/profiles/default/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
-      # The coding agent both sessions run, from the agents module, which
-      # knows what each one takes; nothing here depends on which it is.
       agent = config.agents.${cfg.agent};
 
-      # Both sessions' shell commands run confined (Seatbelt on macOS): writes
-      # only under the session's worktree, its bare git dir and caches, network
-      # only to `allowedDomains`, and neither the secrets nor your home visible.
-      # How is the agent's own business (`agent.session`). The `agent` user is
-      # the outer boundary.
+      # The dedicated user limits access even if a session escapes its sandbox.
       denied = [
         "/run/agenix"
         "/var/run/agenix"
@@ -105,6 +94,7 @@ in
             label
             reposDir
             trustedBots
+            requiredWorkflows
             timeoutMinutes
             concurrency
             ;
@@ -114,8 +104,6 @@ in
             stateDir
             port
             ;
-          # What sessions.py takes: the coordinator only reads, the
-          # implementer writes.
           agent = removeAttrs session [ "phases" ] // {
             name = cfg.agent;
             exe = lib.getExe agent.package;
@@ -141,11 +129,18 @@ in
 
       dispatcher = pkgs.writers.writePython3Bin "github-agent" {
         flakeIgnore = [ "E501" ];
-        libraries = [ config.agentSessions ];
+        libraries = [
+          config.agentSessions
+          (pkgs.python3Packages.toPythonModule (
+            pkgs.runCommand "github-agent-modules" { nativeBuildInputs = [ pkgs.python3Packages.flake8 ]; } ''
+              cd ${./.}
+              flake8 -j1 --show-source --ignore E501 *.py
+              install -Dm644 -t "$out/${pkgs.python3.sitePackages}" agent_*.py github_api.py
+            ''
+          ))
+        ];
       } (builtins.readFile ./github_agent.py);
 
-      # `github-agent-watch [owner/repo#n]`: follow an agent session live
-      # (the latest one by default), or replay a finished one.
       watchFilter = pkgs.writeText "github-agent-watch.jq" ''
         fromjson? |
         def short: tostring | gsub("\n"; " ") | .[0:200];
@@ -190,12 +185,7 @@ in
         '';
       };
 
-      # `valaxor <gh args>`: run gh as the App (valaxor[bot]) on the current
-      # repo, or GH_REPO, with an installation token limited to issues and pull
-      # requests on that repo alone (issues, labels, milestones, sub-issues; PR
-      # comments, reviews, edits; no code or workflows, so it can't push or
-      # merge). The App key is decrypted with the caller's own age identity
-      # (they are a recipient of github-agent.age) and never touches disk.
+      # Limit the App token to issue and PR metadata. Decrypt the key in memory.
       valaxor = pkgs.writeShellApplication {
         name = "valaxor";
         runtimeInputs = with pkgs; [
@@ -244,7 +234,6 @@ in
     {
       imports = [
         inputs.agenix.darwinModules.default
-        # Every agent `githubAgent.agent` can name.
         self.modules.darwin.claude
         self.modules.darwin.codex
         self.modules.darwin.antigravity-cli
@@ -279,9 +268,14 @@ in
           description = "Where the agent keeps its clones, as <owner>/<repo>/{.bare,main,issue-<n>,pr-<n>}.";
         };
 
+        requiredWorkflows = lib.mkOption {
+          type = lib.types.attrsOf (lib.types.listOf lib.types.str);
+          default = { };
+          description = "Required event:workflow names by owner/repo. An empty list allows no CI. Other repos require at least one successful run.";
+        };
+
         trustedBots = lib.mkOption {
           type = lib.types.listOf lib.types.str;
-          # CI files failures as issues and comments on them.
           default = [ "github-actions[bot]" ];
           description = ''
             Accounts whose comments count besides people with write access to
@@ -310,8 +304,6 @@ in
 
         concurrency = lib.mkOption {
           type = lib.types.ints.positive;
-          # Each run is an agent session plus Nix evaluations; the host decides
-          # how many fit next to whatever else it runs.
           default = 1;
           description = "Issues and PRs worked on at once.";
         };
@@ -385,7 +377,6 @@ in
           Label = "com.github-agent";
           UserName = user;
           GroupName = user;
-          # See the wait4path rationale on the prometheus daemon.
           ProgramArguments = [
             "/bin/sh"
             "-c"
@@ -408,11 +399,8 @@ in
           StandardErrorPath = "/var/log/github-agent.err";
         };
 
-        # GitHub can't reach the tailnet, so Funnel exposes the one path
-        # publicly over HTTPS and proxies it to the dispatcher. The tailnet
-        # policy must grant `funnel` to this node, with HTTPS certificates on.
-        # tailscaled keeps the setting; this reapplies it at boot, once
-        # tailscaled is logged in.
+        # Funnel exposes only the webhook path. The node needs HTTPS and the
+        # funnel capability in the tailnet policy.
         launchd.daemons.github-agent-funnel.serviceConfig = {
           Label = "com.github-agent.funnel";
           ProgramArguments = [

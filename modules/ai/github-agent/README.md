@@ -59,7 +59,15 @@ GitHub.
   has passed (waiting for them, including a build that waits on an
   environment approval, for up to a day), it squash-merges, using the PR
   title in the repo's commit style, and deletes the `agent/issue-<n>` branch.
-  A failed run or a newer push after your approval blocks the merge.
+  A failed run, a newer push, a draft, removal of the agent label or a
+  withdrawn approval blocks the merge. The agent checks the current votes
+  again after CI finishes. For dotfiles, both `push:Check` and
+  `pull_request:Build` must succeed. Set `githubAgent.requiredWorkflows`
+  by repository to require other workflows. Only an explicit empty list
+  allows a merge with no runs.
+- **Retries** happen during hourly reconciliation after roughly one, two
+  and four hours. A changed thread or a fresh label resets the attempt count.
+  A blocked item waits for feedback.
 - **Base branch:** a comment containing `<!-- agent-base: <branch> -->` makes
   the work start from that branch instead of the default one. The PR still
   goes into the default branch, carrying that branch's commits with the

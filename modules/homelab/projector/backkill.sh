@@ -1,8 +1,6 @@
 #!/system/bin/sh
-# Force-stops the app on screen when the Fire TV remote's Back button is held
-# for HOLD_MS: the remote has no way to quit an app, and Home only backgrounds
-# it. Run on the Fire TV as the shell user (which can read /dev/input and
-# force-stop apps); the Pi's watchdog starts it over network ADB.
+# Home only backgrounds the current app. Handle a long Back press as the
+# ADB shell user, which can read input events and stop the app.
 HOLD_MS=${HOLD_MS:-3000}
 
 # One instance: replace whatever the last watchdog run left, including its

@@ -1,5 +1,3 @@
-# Grafana alerts sent through the machine's Telegram bot: an integration of
-# monitoring and agent-telegram, for the host that runs Grafana.
 { self, ... }:
 {
   flake.modules.darwin.monitoring-telegram =

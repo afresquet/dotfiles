@@ -1,6 +1,6 @@
 { self, config, ... }:
 let
-  inherit (config.meta) ports tailnet;
+  inherit (config.meta) ports;
 in
 {
   flake.modules.darwin.monitoring =
@@ -17,23 +17,15 @@ in
       dataDir = "/var/lib/prometheus";
       retention = "90d";
       scrapeInterval = "15s";
-      # The machine running the exporters, by its full MagicDNS name: the Mac
-      # doesn't apply the tailnet search domain, and Pi-hole answers the short
-      # name from the Pi's hosts file (127.0.0.2).
-      targetHost = "home-server.${tailnet}";
+      inherit (piConfig.monitoring) targetHost;
 
-      # Pi declares its exporters via piConfig.monitoring.exporters; the Mac just
-      # generates one scrape job per entry.
       piExporters = piConfig.monitoring.exporters;
 
-      # Blackbox is a probing exporter (uses /probe with target params), not a
-      # plain /metrics scrape. Pull it out so we can build its job specially.
+      # Blackbox takes the target as a query parameter and needs its own scrape job.
       blackboxPort = piExporters.blackbox.port;
 
-      # One job per exporter name, with a target on every host that runs it:
-      # the Pi's first, then the monitoring.hosts', which join the Pi's jobs so
-      # dashboards pick them by instance. An exporter with a bearer token is
-      # the Pi's alone (the token is for its service).
+      # Share jobs across hosts so dashboards can filter by instance. Bearer
+      # tokens belong to individual services on the Pi.
       otherHosts = map (name: self.nixosConfigurations.${name}.config) cfg.hosts;
       jobs =
         lib.foldl'
@@ -59,20 +51,23 @@ in
               }
             ]
             ++ map (c: {
-              address = "${lib.toLower c.networking.hostName}.${tailnet}";
+              address = c.monitoring.targetHost;
               exporters = lib.filterAttrs (_: e: e.bearerTokenFile == null) c.monitoring.exporters;
             }) otherHosts
           );
 
-      # What blackbox probes over HTTP: each Pi service's reverseProxy.services
-      # entry (probePath = null skips one). DNS resolution happens on the Pi,
-      # where blackbox runs, so any hostname Pi-hole serves works.
       hostsToProbe = lib.concatMap (
         svc: lib.optional (svc.probePath != null) "https://${svc.host}${svc.probePath}"
       ) (lib.attrValues piConfig.reverseProxy.services);
 
-      prometheusConfig = pkgs.writeText "prometheus.yml" (
-        builtins.toJSON {
+      prometheusConfig = pkgs.writeText "prometheus.yml" (builtins.toJSON cfg.scrapeConfig);
+    in
+    {
+      options.monitoring.scrapeConfig = lib.mkOption {
+        type = lib.types.raw;
+        readOnly = true;
+        description = "Prometheus configuration shared with the validation check.";
+        default = {
           global = {
             scrape_interval = scrapeInterval;
             external_labels.monitor = "mac-mini";
@@ -84,9 +79,6 @@ in
               static_configs = [ { targets = [ "127.0.0.1:${toString port}" ]; } ];
             }
           ]
-          # One job per /metrics-style exporter the Pi contributes. Each entry
-          # carries its own port, metricsPath, optional bearer auth, and any
-          # metric_relabel_configs (e.g. cAdvisor's name-from-cgroup synthesis).
           ++ lib.mapAttrsToList (
             name: exp:
             {
@@ -99,8 +91,6 @@ in
               bearer_token_file = exp.bearerTokenFile;
             }
           ) jobs
-          # Special-case the blackbox job: it scrapes blackbox's /probe with each
-          # probe URL passed as a target parameter.
           ++ lib.optional (hostsToProbe != [ ]) {
             job_name = "blackbox";
             metrics_path = "/probe";
@@ -122,10 +112,9 @@ in
             ];
           }
           ++ cfg.extraScrapeConfigs;
-        }
-      );
-    in
-    {
+        };
+      };
+
       options.monitoring.hosts = lib.mkOption {
         type = lib.types.listOf lib.types.str;
         default = [ ];
@@ -173,12 +162,8 @@ in
           Label = "com.prometheus.prometheus";
           UserName = "prometheus";
           GroupName = "prometheus";
-          # /bin/sh + wait4path wrapper: Determinate Nix mounts /nix from its
-          # own APFS volume via a separate launchd job, so at boot xpcproxy
-          # can hit ENOENT on the /nix/store binary, exit 78 instantly, and
-          # land the daemon in launchd's penalty box (where KeepAlive stops
-          # rescuing it). Wrapping in /bin/sh — always present pre-mount —
-          # lets us block on wait4path until /nix actually appears, then exec.
+          # launchd can start before /nix mounts. Use the system shell to wait for
+          # the executable so launchd doesn't penalize repeated startup failures.
           ProgramArguments =
             let
               exe = lib.getExe' pkgs.prometheus "prometheus";
@@ -200,9 +185,6 @@ in
           WorkingDirectory = dataDir;
           RunAtLoad = true;
           KeepAlive = true;
-          # Retained as defense-in-depth for *genuine* crashes — the wait4path
-          # wrapper handles the pre-mount race that originally pushed this
-          # daemon into the penalty box.
           ThrottleInterval = 60;
           StandardOutPath = "/var/log/prometheus.log";
           StandardErrorPath = "/var/log/prometheus.err";

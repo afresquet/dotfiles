@@ -1,6 +1,3 @@
-# mac-afresquet: the work MacBook (nix-darwin) and its home config. The
-# system config is just Determinate Nix; no auto-upgrade, it is updated by
-# hand.
 { inputs, self, ... }:
 {
   flake.darwinConfigurations.mac-afresquet = inputs.nix-darwin.lib.darwinSystem {

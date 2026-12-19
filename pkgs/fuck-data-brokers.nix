@@ -1,6 +1,4 @@
-# Deletion letters to registered data brokers, sent and chased on a schedule
-# (modules/apps/data-brokers.nix). Pinned to a commit: the flake update
-# doesn't move it, bump rev and hash by hand.
+# The flake update skips this commit pin. Update the revision and hash together.
 { python3Packages, fetchFromGitHub, ... }:
 python3Packages.buildPythonApplication {
   pname = "fuck-data-brokers";

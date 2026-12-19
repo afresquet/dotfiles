@@ -1,7 +1,5 @@
-# What `rex skill setup` installs into the coding agents, declared here because
-# home-manager owns their settings files: the session-start hook, without which
-# Rex can't resume a conversation after its server restarts (a reboot
-# included), and the skill that hook points the agent at.
+# Home Manager owns the agent settings, so install the Rex session hook
+# here. Without it Rex can't resume conversations after a restart.
 { self, ... }:
 {
   flake.modules.homeManager.rex-agents =
@@ -15,10 +13,8 @@
       # Not `rex`: that would shadow the aspect of that name in `imports`.
       rexExe = lib.getExe config.programs.rex.package;
 
-      # Upstream's hook, but naming rex by its store path instead of relying on
-      # the agent's PATH, so `rex skill status` calls it outdated. Through
-      # /bin/sh as upstream writes it, since its redirection isn't valid in
-      # every shell an agent may run hooks with (the login shell is nushell).
+      # Use the store path even though Rex reports the hook as outdated.
+      # Run it through sh because Nushell cannot parse the redirection.
       hook = agent: {
         type = "command";
         command = "/bin/sh -c ${lib.escapeShellArg "${rexExe} __internal session-start --agent ${agent} --feature-session-naming=false 2>/dev/null || true"}";

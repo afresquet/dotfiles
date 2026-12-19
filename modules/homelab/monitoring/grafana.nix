@@ -16,18 +16,10 @@ in
       port = ports.grafana;
       dataDir = "/var/lib/grafana";
 
-      # Pi service modules contribute Grafana dashboards via
-      # piConfig.monitoring.dashboards. Each entry is fetched (or read locally
-      # from a `json = ./...` file), normalized, and placed in a linkFarm that
-      # Grafana scans on startup.
       piDashboards = piConfig.monitoring.dashboards;
 
-      # jq filter that:
-      #   - maps `${DS_PROMETHEUS}` / `${DS_LOKI}` placeholders to our pinned UIDs
-      #   - normalizes a `datasource` field that's a bare object (no uid/type) to
-      #     prometheus — but leaves any datasource that already names a uid/type
-      #     alone, so hand-written Loki dashboards survive
-      #   - strips `__inputs` so provisioning doesn't choke on prompts
+      # Provisioning can't prompt for datasources. Resolve placeholders while
+      # preserving explicit UIDs, including those for Loki.
       fixDashboard = ''
         def mapPlaceholder:
           if test("LOKI") then "loki" else "prometheus" end;
@@ -46,7 +38,6 @@ in
         ) | del(.__inputs)
       '';
 
-      # grafana.com revisions, kept current by `nix run .#update-pins`.
       grafanaCom = lib.importJSON ./dashboards/grafana-com.json;
 
       mkDashboard =
@@ -97,11 +88,8 @@ in
         }) (piDashboards // cfg.extraDashboards)
       );
 
-      # The alerts of the Pi and of monitoring.hosts, as one rule group. Each
-      # query is turned into a series of 1s with the same labels (`* 0 + 1`),
-      # so the threshold just checks a series exists, whatever value the
-      # expression returns (`up == 0` is 0),
-      # and each series alerts separately. No data is the healthy state.
+      # A firing expression can return zero. Normalize every returned series to
+      # one so Grafana tests presence and preserves the labels for each alert.
       alertRules = pkgs.writeText "alert-rules.yaml" (
         builtins.toJSON {
           apiVersion = 1;
@@ -164,9 +152,6 @@ in
         }
       );
 
-      # Combine each daemon file's contributed datasource yaml, the alerting
-      # files and the dashboards provider config into one provisioning tree
-      # Grafana can scan.
       grafanaProvisioning = pkgs.linkFarm "grafana-provisioning" (
         lib.mapAttrsToList (key: path: {
           name = "datasources/${key}.yaml";
@@ -280,7 +265,6 @@ in
           Label = "com.grafana.grafana";
           UserName = "grafana";
           GroupName = "grafana";
-          # See wait4path rationale on the prometheus daemon.
           ProgramArguments =
             let
               exe = lib.getExe' pkgs.grafana "grafana";
@@ -292,10 +276,7 @@ in
                 ''
                   /bin/wait4path "$0"
                 ''
-                # Polled, not wait4path: that only re-checks on a mount, so a
-                # file agenix writes after Grafana starts never wakes it. Bound
-                # the wait so a missing/unreadable secret logs and backs off via
-                # ThrottleInterval instead of spinning silently forever.
+                # wait4path only wakes on mounts. Poll for secrets written later by agenix.
                 + lib.concatMapStrings (
                   f:
                   let

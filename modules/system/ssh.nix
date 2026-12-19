@@ -22,12 +22,7 @@ in
     {
       services.openssh = {
         enable = true;
-        # Match NixOS: keys only, no password/PAM fallback or root login.
-        # PATH: sshd hands sessions macOS's bare /usr/bin:/bin:/usr/sbin:/sbin,
-        # and the nushell login shell runs `ssh host cmd` as `nu -c`, which
-        # reads no config, so Nix's paths (which zsh got from nix-darwin's
-        # /etc/zshenv) are missing and the Rex apps' `rex __internal
-        # dial-stdio` isn't found.
+        # Noninteractive Nushell skips startup files. Supply the Nix paths Rex needs over SSH.
         extraConfig = ''
           PasswordAuthentication no
           KbdInteractiveAuthentication no

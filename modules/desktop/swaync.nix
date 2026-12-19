@@ -44,7 +44,6 @@
         wlogout
       ];
 
-      # For integrations that add buttons of their own (swaync-hyprland).
       options.swaync.buttons = lib.mkOption {
         type = lib.types.raw;
         default = buttons;
@@ -53,8 +52,6 @@
       };
 
       config = {
-        # Notifications plus a control center (SUPER + N or the Waybar bell) with a
-        # media player, volume and do-not-disturb. Replaces mako.
         services.swaync = {
           enable = true;
           settings = {
@@ -99,7 +96,6 @@
               volume.label = "󰕾";
               buttons-grid = {
                 buttons-per-row = 6;
-                # Before and after the compositor's own (swaync-hyprland).
                 actions = lib.mkMerge [
                   (lib.mkBefore [
                     (toggle "wifi" "󰤨" "if ${on}; then ${nmcli} radio wifi on; else ${nmcli} radio wifi off; fi"
@@ -120,9 +116,6 @@
             };
           };
 
-          # On top of Stylix's theme, matching rofi and Waybar: Hack font, dark
-          # translucent panel (Hyprland blurs behind it), raised base01 cards,
-          # 10px corners, blue accent.
           style = ''
             * {
               font-family: "${config.stylix.fonts.monospace.name}";
@@ -130,7 +123,6 @@
             }
 
             .control-center {
-              /* Something lowers the panel's opacity otherwise. */
               opacity: 1;
               background: alpha(@base00, 0.88);
               border: 2px solid @base0D;
@@ -199,7 +191,6 @@
               margin: 4px 8px;
             }
 
-            /* Media card: plain raised card instead of the blurred album art */
             .widget-mpris .widget-mpris-player {
               margin: 4px 0;
               border: none;
@@ -233,7 +224,6 @@
               background: @base0D;
             }
 
-            /* Notifications: one urgency-colored border, no inner outline */
             .notification-content {
               border: none;
               background: transparent;
@@ -257,7 +247,6 @@
               background: transparent;
             }
 
-            /* No focus frame around the first notification */
             .control-center .notification-row:focus,
             .control-center .notification-row:focus-within,
             .control-center row:selected,

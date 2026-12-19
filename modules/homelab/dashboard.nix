@@ -12,7 +12,6 @@ in
     { lib, config, ... }:
     let
       cfg = config.dashboard;
-      # homepage-dashboard, host-local.
       port = 3000;
 
       groupOrder = [

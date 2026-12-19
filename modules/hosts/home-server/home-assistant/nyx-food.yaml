@@ -1,10 +1,3 @@
-# Nix-managed HA package (home-assistant-container.packages). Edit here.
-#
-# Once Nyx has finished eating (no bowl vibration for 5 minutes), run the
-# vacuum's "Pet area cleaning" shortcut. At 2 minutes, the phones of whoever
-# is home get a heads-up with a button to skip it. With nobody home it just
-# cleans.
-
 automation:
   - id: nyx_food_clean
     alias: "Nyx food: clean pet area"

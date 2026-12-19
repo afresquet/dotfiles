@@ -1,6 +1,3 @@
-# What every machine of the user's runs. `nixos.base` is every NixOS host
-# (desktops and the Pi); `homeManager.base` every home config, headless Pi
-# included, so it holds terminal tooling only.
 { self, config, ... }:
 let
   inherit (config) meta;

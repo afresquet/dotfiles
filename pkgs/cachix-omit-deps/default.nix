@@ -1,8 +1,5 @@
-# cachix with `push --omit-deps`, which pushes only the paths it is given and
-# not their closure. Every upstream push command (push, daemon push,
-# watch-store) computes the closure first and only leaves out what the target
-# cache or cache.nixos.org already has; .github/scripts/cachix-push.sh needs
-# to also leave out what the flake's other substituters serve.
+# The CI uploader filters paths available from other substituters.
+# An ordinary Cachix push would add those dependencies back.
 { lib, pkgs, ... }:
 let
   inherit (pkgs.haskellPackages) cachix;

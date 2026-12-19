@@ -1,11 +1,6 @@
-# nix-direnv 3.2.0 touches `flake-profile-*` on every cached load, which also
-# bumps the watched `flake-profile-<hash>.rc` and makes every other shell in
-# the repo reload (nix-community/nix-direnv#786). Only touch the 40-char-hash
-# GC root symlink.
-# Fixed upstream by #790, which deletes the touch line entirely, so the build
-# fails with a reminder once a nixpkgs release no longer contains it.
-# Patched in preFixup because the resholve wrapper copies $src to $out
-# verbatim, so postPatch never reaches the installed file.
+# Touching watched .rc files triggers reloads in other shells
+# (nix-community/nix-direnv#786, fixed by #790). Touch only the GC root.
+# Patch in preFixup because resholve copies the original source into $out.
 _final: prev: {
   nix-direnv = prev.nix-direnv.overrideAttrs (old: {
     preFixup = ''

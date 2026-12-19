@@ -1,18 +1,10 @@
 name: Flake update
 
-# Weekly (or on demand) `nix run .#update-pins` and `nix flake update`,
-# gated on the Check and Build workflows passing on the result: flake.lock
-# and the pins are committed to main only when they check and every
-# configuration builds. Any failure pushes the candidate to the `flake-update` branch, opens (or comments on) a
-# "Flake update failed" issue pointing at it and, if the TELEGRAM_* secrets
-# are set, messages Telegram. Committing with the default token doesn't
-# trigger other workflows, so the update isn't checked or built twice.
+# Publish the candidate only if the checks and builds pass on the same base.
+# The workflow token's push won't trigger another CI run.
 
 on:
   schedule:
-    # Saturdays 04:00 UTC. Hosts check every few hours whether main's
-    # flake.lock changed (pkgs/upgrade-pending.nix), so a late commit or a
-    # manual rerun after a failure deploys without waiting a week.
     - cron: "0 4 * * 6"
   workflow_dispatch:
 
@@ -60,9 +52,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # A called workflow's token can only have what the caller grants, even for
-  # jobs that skip themselves when called (Check's warnings report, Build's
-  # push report), so these grant what those declare.
+  # Reusable workflows need their declared permissions even for skipped jobs.
   check:
     needs: update
     if: needs.update.outputs.changed == 'true'
@@ -100,8 +90,8 @@ jobs:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
     steps:
-      # Commit on top of the current main rather than the SHA that was tested:
-      # only flake.lock and the pins change, and the run can take hours.
+      # A concurrent push must invalidate the candidate, even if it only
+      # changes a module. A normal push also rejects later races.
       - uses: actions/checkout@v7
         with:
           ref: main
@@ -119,12 +109,9 @@ jobs:
           BASE: ${{ github.sha }}
         run: |
           patch=/tmp/flake-update-patch/flake-update.patch
-          mapfile -t files < <(git apply --numstat "$patch" | cut -f3)
-          # If any of these changed on main during the run (a manual update),
-          # that one wins; don't clobber it with what we tested.
-          if ! git diff --quiet "$BASE" HEAD -- "${files[@]}"; then
-            echo "::warning::${files[*]} changed on main since $BASE, skipping commit"
-            exit 0
+          if [ "$(git rev-parse HEAD)" != "$BASE" ]; then
+            echo "::error::main moved since $BASE. Rerun the update against the new tip."
+            exit 1
           fi
           git apply --index "$patch"
           git config user.name "github-actions[bot]"
@@ -133,13 +120,10 @@ jobs:
           git push origin HEAD:main
           echo "committed=true" >> "$GITHUB_OUTPUT"
 
-      # Only once the update landed: a skipped commit (main moved) leaves the
-      # failure unfixed.
       - name: Close failure issue
         if: steps.commit.outputs.committed == 'true'
         run: |
           .github/scripts/notify.sh close "Flake update failed" "Fixed: $RUN_URL"
-          # The failed candidate is superseded by this update.
           git push origin --delete flake-update 2>/dev/null || true
 
       # The push above doesn't trigger Check, so report the update's
@@ -167,10 +151,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The candidate otherwise only exists in this run. On a branch, a fix
-      # (yours or the GitHub agent's, whose branch starts from it) is made
-      # and tested against the update that actually failed, and merging
-      # it lands the update and the fix together.
+      # Keep the failed candidate so a fix can be tested against the same pins.
       - name: Download candidate update
         if: needs.update.outputs.changed == 'true'
         uses: actions/download-artifact@v7

@@ -1,8 +1,5 @@
-# `nix flake check` evaluates nixosConfigurations itself but skips
-# darwinConfigurations and homeConfigurations, which are not standard
-# outputs. One check per configuration forces its derivation path: building
-# a check only writes that path to a file, never the configuration, so every
-# host (the Macs included) is evaluated from any system without a build.
+# Nix skips nonstandard flake outputs. Force each system and home derivation
+# without building it so every platform gets checked on every runner.
 { lib, self, ... }:
 let
   attrs = {

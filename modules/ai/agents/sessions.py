@@ -1,13 +1,4 @@
-"""Unattended sessions of the coding agents, one function per agent: the
-Python half of agents.nix, which writes the `agent` each one takes (its
-executable, credentials, model, and each phase's confinement in that agent's
-own form).
-
-session() returns what the caller needs to run one non-interactive session
-that ends in output matching a JSON schema: the command, the environment to
-add, what to feed stdin, and a function that reads the result out of the
-transcript (the command's stdout).
-"""
+"""Translate the selected agent's Nix settings into a noninteractive session."""
 
 import json
 import threading
@@ -101,7 +92,6 @@ def codex_session(agent, phase, prompt, cwd, out, schema, write, protect):
     cmd = [
         agent["exe"], "exec", "--json",
         *model_args(agent),
-        # Nothing but what is passed here: no config.toml, no asking.
         "--ignore-user-config", "--skip-git-repo-check",
         # Without the proxy the profile's domains aren't enforced.
         "--enable", "network_proxy",
@@ -184,7 +174,6 @@ def antigravity_session(agent, phase, prompt, cwd, out, schema, write, protect):
         # agy runs commands in an interactive shell, whose /etc/bashrc
         # (nix-darwin's) would otherwise replace PATH with the system's.
         "__NIX_DARWIN_SET_ENVIRONMENT_DONE": "1",
-        # The TMPDIR srt gives the sandbox, in place of /tmp/claude.
         "CLAUDE_CODE_TMPDIR": agent["sandboxTmp"],
     }
 

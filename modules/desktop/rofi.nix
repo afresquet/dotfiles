@@ -10,7 +10,6 @@
         settings = {
           font = "${config.stylix.fonts.monospace.name} 11";
           show-icons = true;
-          # Same icon theme as GTK (set through Stylix).
           icon-theme = config.stylix.icons.dark;
           display-drun = "󰀻";
           display-run = "󰆍";
@@ -33,7 +32,6 @@
               selected = mkLiteral c.withHashtag.base02;
               muted = mkLiteral c.withHashtag.base03;
               fg = mkLiteral c.withHashtag.base05;
-              # Same blue as Hyprland's active window border.
               accent = mkLiteral c.withHashtag.base0D;
               urgent = mkLiteral c.withHashtag.base08;
 

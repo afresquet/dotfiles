@@ -1,15 +1,9 @@
 name: Check
 
-# Every push: `nix flake check` (formatting included) and an evaluation of
-# every configuration, without building. Evaluation warnings are annotated on
-# the run; on main they also keep the "Evaluation warnings" issue in sync
-# (scripts/report-warnings.sh). flake-update calls this on its candidate
-# update and reports its warnings itself once it commits it.
+# Separate evaluations identify which hosts emitted each warning.
 
 on:
   push:
-    paths-ignore:
-      - "**.md"
   workflow_call:
     inputs:
       patch-artifact:

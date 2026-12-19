@@ -34,6 +34,8 @@ in
         targets = {
           helix.enable = false;
           rofi.enable = false;
+          # No home runs River. The pinned target still writes the retired HM settings.
+          river.enable = false;
         };
       };
     };

@@ -1,6 +1,4 @@
-# Pins claude-code to the release manifest in ./manifest.json instead of
-# waiting for nixpkgs. Refresh it with `nix run .#update-claude-code`.
-# Falls back to nixpkgs' package once that is newer, so it never downgrades.
+# Use the manifest until nixpkgs catches up. Never downgrade a newer package.
 _final: prev:
 let
   manifest = prev.lib.importJSON ./manifest.json;

@@ -1,11 +1,6 @@
 #!/system/bin/sh
-# Turns the projector off from the Fire TV. Its firmware stubs out goToSleep,
-# so CEC standby and the no-signal timer do nothing and a full shutdown is the
-# only way off. The Fire TV remote's power button sends the LG power code, which
-# is in the projector's IR wake table (so it turns it on) but unmapped while it
-# runs (so it does nothing): shut down when it's held, and also once the Fire TV
-# has been asleep for IDLE seconds.
-# Started at boot by Termux:Boot over the projector's own ADB (localhost:5555).
+# The firmware ignores standby. The LG power code wakes the projector but
+# has no action while awake, so handle it here and shut down on a long press.
 IDLE=${IDLE:-120}
 POWER_SCAN=00000408 # NEC address 0x04, command 0x08: LG TV power
 FOCUS_MS=${FOCUS_MS:-450}
@@ -34,10 +29,7 @@ off() {
 
 ir=$(getevent -pl 2>/dev/null | grep -B1 '"sunxi-ir"' | sed -n 's|^add device [0-9]*: ||p')
 if [ -n "$ir" ]; then
-  # A tap sends the code once (and the remote drops taps closer than ~3 s);
-  # holding repeats it every ~160 ms. So hold length picks the action: a short
-  # hold runs the projector's auto focus (its own remote's focus key) when let
-  # go, a long one turns it off, and a stray tap does nothing.
+  # A held button repeats the power code. Ignore isolated taps.
   first=0
   last=0
   press=/data/local/tmp/autooff.press
@@ -50,11 +42,8 @@ if [ -n "$ir" ]; then
     ms=$((${t%.*} * 1000 + 1${frac%???} - 1000)) # "1" prefix: no octal on 0xx
     [ $((ms - last)) -gt 400 ] && first=$ms
     last=$ms
-    # Focus on release, not while held, so the way to a long hold doesn't
-    # focus: each repeat records its time, and a pending focus only fires if no
-    # newer repeat came within 0.5 s, with the hold between FOCUS_MS and
-    # HOLD_MS. (Killing the pending job instead takes the whole watcher down
-    # in this mksh.)
+    # Wait for release so a long press can shut down without triggering focus.
+    # Killing a pending job also stops the watcher under mksh.
     echo "$ms" >"$press"
     held=$((ms - first))
     if [ "$held" -ge "$FOCUS_MS" ] && [ "$held" -lt "$HOLD_MS" ]; then

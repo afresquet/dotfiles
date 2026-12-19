@@ -1,11 +1,5 @@
-# The registry of coding agents the unattended modules can run (the GitHub
-# agent, the Telegram session). Each agent's own aspect (claude.nix,
-# codex.nix, antigravity-cli.nix) adds its entry, with everything that
-# differs between them: package, credentials, default model, how a session is
-# confined, how it reaches Telegram. The modules that run one take it by name
-# and never ask which it is; `meta.agent` is their default. sessions.py is
-# the other half: it turns an entry into the command for one session, and
-# telegram_bridge.py is how an agent without a Telegram channel answers there.
+# Each agent registers its own credentials, confinement and session commands.
+# The Telegram and GitHub services select a registry entry by name.
 {
   flake.modules.darwin.agents =
     { lib, pkgs, ... }:

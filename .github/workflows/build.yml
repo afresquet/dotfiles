@@ -1,22 +1,7 @@
 name: Build
 
-# Builds, each on its native platform, the NixOS, nix-darwin and
-# home-manager configurations whose derivation this change alters
-# (scripts/build-matrix.sh --changed-since), and nothing when none does.
-# Runs:
-# - on every push to main, against the commit before it; it is already on
-#   main by then, so a failure is reported as a "Lock build failed" issue
-#   and Telegram message rather than blocked;
-# - on every pull request, against the base branch. Only the matrix is
-#   evaluated: the builds wait on the `build` environment, whose required
-#   reviewer starts them with "Review deployments" on the PR. Not a
-#   required check, so it never blocks merging;
-# - when flake-update calls it with its candidate update (against main
-#   without it), which it commits only if this passes.
-# Builds from main and flake-update are pushed to Cachix, which every host
-# substitutes from (modules/nix/cachix.nix), minus what the host's other
-# substituters already serve; a pull request's never are, so unmerged code
-# doesn't reach the cache.
+# Build changed derivations on native runners. PR builds need environment
+# approval and must never publish unmerged code to the shared cache.
 
 on:
   push:
@@ -29,8 +14,6 @@ on:
         type: string
         default: ""
 
-# A new push to a pull request supersedes the builds still waiting for
-# approval on the previous one.
 concurrency:
   group: build-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
@@ -100,9 +83,7 @@ jobs:
         with:
           patch-artifact: ${{ inputs.patch-artifact }}
 
-      # --keep-going and a timeout below the job's leave the push below
-      # whatever did build when something fails or the build runs out of time,
-      # so a retry downloads it instead of building it again.
+      # Leave time to cache successful outputs even if another build fails.
       - name: Build
         id: build
         timeout-minutes: 240
@@ -113,14 +94,7 @@ jobs:
           echo "$out"
           echo "out=$out" >> "$GITHUB_OUTPUT"
 
-      # Hosts pick these up through their auto-upgrade or a rebuild, so the
-      # closure is downloaded rather than rebuilt. Skipped until the
-      # CACHIX_CACHE variable and CACHIX_AUTH_TOKEN secret are set. Only the
-      # paths none of the target machine's own substituters serves are
-      # pushed (see cachix-push.sh). Never from a pull request: its code
-      # isn't merged. After a failed build or a timeout, the outputs of every
-      # derivation in the configuration's closure that did get built are
-      # pushed instead.
+      # On failure, salvage completed dependencies for the next run.
       - name: Push to Cachix
         if: >-
           !cancelled() && vars.CACHIX_CACHE != '' && github.event_name != 'pull_request'
@@ -145,8 +119,6 @@ jobs:
           fi
           .github/scripts/cachix-push.sh "$CACHE" "${substituters[@]}" <<<"$paths"
 
-  # Only for pushes to main: when called, flake-update reports on the whole
-  # run, and a pull request's result shows on the PR.
   report:
     needs: [matrix, build]
     if: >-

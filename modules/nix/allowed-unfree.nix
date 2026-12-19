@@ -1,10 +1,5 @@
-# https://github.com/NixOS/nixpkgs/issues/55674
-#
-# Modules append the unfree package names they need to `allowedUnfree`
-# instead of flipping `allowUnfree` globally. Standalone home-manager
-# instantiates its own nixpkgs with its own `nixpkgs.config`, so a home
-# config can't see the NixOS predicate; host files pass the host's list in
-# as `nixosAllowedUnfree` so packages the system allows stay allowed.
+# Standalone Home Manager creates its own nixpkgs instance. Pass through
+# the host's allowlist explicitly (nixpkgs#55674).
 let
   allowedUnfree =
     { lib, config, ... }:

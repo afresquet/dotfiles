@@ -1,18 +1,9 @@
-# The contribution points of monitoring, as an aspect of their own: Pi
-# services import it to declare their exporters and dashboards without pulling
-# in the monitoring stack (which imports caddy and dashboard, which they
-# import too). The monitoring aspect imports it as well.
+# Services can contribute metrics without importing the monitoring stack and its dependencies.
 {
   flake.modules.nixos.monitoring-options =
     { lib, ... }:
     {
       options.monitoring = {
-        # ─── Cross-module contribution points ───
-        # Service modules contribute their own exporter and dashboard entries
-        # here. The Mac's monitoring module reads `piConfig.monitoring.{exporters,
-        # dashboards}` to drive Prometheus and Grafana provisioning, so adding a
-        # new monitored service is purely a one-module change on the Pi side.
-
         exporters = lib.mkOption {
           type = lib.types.attrsOf (
             lib.types.submodule {

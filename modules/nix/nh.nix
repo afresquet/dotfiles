@@ -33,7 +33,6 @@ in
           nosb = "${nh} os boot ${repo} -- --refresh";
           ndws = "${nh} darwin switch ${repo} -- --refresh";
           nhms = "${nh} home switch ${repo} -- --refresh";
-          # The same against the local checkout, to try changes before pushing them.
           nossl = "${nh} os switch ${local}";
           nostl = "${nh} os test ${local}";
           nosbl = "${nh} os boot ${local}";

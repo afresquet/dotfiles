@@ -18,10 +18,7 @@ in
     let
       inherit (config.vpn) namespace;
 
-      # nixflix's defaults: /var/lib/qBittorrent, port 8282, downloads under
-      # /mnt/hdd/downloads/torrent/<category>.
       inherit (config.services.qbittorrent) profileDir webuiPort;
-      # Peers, TCP and UDP.
       torrentingPort = 6881;
       exporterPort = 17871;
 
@@ -44,10 +41,8 @@ in
         '';
       };
 
-      # Mullvad assigns a per-key IP via the WireGuard config. Hardcoding it in
-      # serverConfig means it goes stale every time the WG key/server changes;
-      # discover it from wg0 at startup instead. Runs inside the wg namespace
-      # (qbittorrent.service is vpn-confined), so wg0 is the local interface.
+      # Mullvad can change the tunnel address on key rotation. Read it from wg0
+      # inside the namespace when the service starts.
       applyInterfaceAddressScript = pkgs.writeShellApplication {
         name = "qbittorrent-apply-interface-address";
         text = ''
@@ -56,8 +51,7 @@ in
         '';
       };
 
-      # Only the host-side bridge IP (used by the host's Prometheus exporter),
-      # not the whole /24 that confined containers also share.
+      # Other confined clients share the subnet. Trust only the host end of the bridge.
       bridgeHost = "${config.vpnNamespaces.${namespace}.bridgeAddress}/32";
     in
     {
@@ -83,48 +77,33 @@ in
         (lib.getExe applyInterfaceAddressScript)
       ];
 
-      # Confined to the VPN namespace (nixflix.vpn), with group-writable
-      # downloads (UMask 0002) so the *arr apps can hardlink them.
+      # The media group needs write access for the *arr apps to hardlink downloads.
       nixflix.torrentClients.qbittorrent = {
         enable = true;
-        # What the *arr apps log in with.
         password._secret = config.age.secrets.qbittorrent-password.path;
         inherit torrentingPort;
-        # The peer port lives inside the VPN namespace (opened there via
-        # vpn.allowed{TCP,UDP}Ports); a hole in the host firewall would go unused.
+        # Peer traffic enters the VPN namespace directly. Leave the host firewall closed.
         openFirewall = false;
         serverConfig = {
           Preferences.WebUI = {
             HostHeaderValidation = false;
             Password_PBKDF2 = ''"@ByteArray(PBKDF2_PLACEHOLDER)"'';
-            # Skip auth for the host-side wg bridge IP so the prometheus exporter
-            # (running on the host) can scrape without credentials. The bridge
-            # is internal-only — nothing on the LAN can reach it.
+            # The host exporter scrapes without WebUI credentials.
             AuthSubnetWhitelistEnabled = true;
             AuthSubnetWhitelist = bridgeHost;
-            # Caddy dials from the bridge address too, which would let everyone
-            # it proxies for skip the login. As a trusted proxy its requests
-            # are judged by the client address it forwards instead.
+            # Caddy uses the same bridge IP. Honor the forwarded client address so
+            # proxied users still have to log in.
             ReverseProxySupportEnabled = true;
             TrustedReverseProxiesList = config.vpnNamespaces.${namespace}.bridgeAddress;
           };
           BitTorrent.Session = {
-            # Stop seeding once either condition is met. Action = pause (not
-            # remove): the *arr apps warn loudly if qBittorrent removes torrents
-            # behind their back, because it desyncs their internal bookkeeping.
-            # Let each *arr's own "Remove Completed Downloads" setting clean up
-            # paused torrents via the qBittorrent API after a successful import.
-            # Disk usage stays flat regardless because /downloads is hardlinked
-            # into /media — both paths share the same inode.
+            # Pause at the limit so the *arr apps can remove the torrent after import
+            # without losing track of its download.
             GlobalMaxRatio = 1.0;
             GlobalMaxSeedingMinutes = 2880; # 48 hours
             MaxRatioAction = 0; # 0 = pause torrent (was 3 = remove + delete)
-            # Bind BitTorrent traffic to the WireGuard interface inside the VPN
-            # namespace. Without all three, qBittorrent silently falls back to
-            # binding nothing — and DHT/peer traffic never goes out through
-            # Mullvad. The InterfaceAddress placeholder is substituted at
-            # service start by applyInterfaceAddressScript (above), so rotating
-            # WG keys / Mullvad servers no longer requires editing this file.
+            # qBittorrent needs all three fields to bind to WireGuard. The startup
+            # script fills in the current tunnel address.
             Interface = "wg0";
             InterfaceName = "wg0";
             InterfaceAddress = "WG_INTERFACE_ADDRESS_PLACEHOLDER";
@@ -147,19 +126,11 @@ in
 
       reverseProxy.services.qbittorrent = {
         host = "torrent.${domain}";
-        # When confined to the VPN namespace, caddy can't reach 127.0.0.1:<port>
-        # (vpn-confinement only DNATs PREROUTING traffic). Proxy via the
-        # namespace's bridge-side address instead.
+        # Local connections bypass PREROUTING. Caddy must use the namespace's bridge address.
         upstream = "${config.vpn.address}:${toString webuiPort}";
       };
 
-      # ─── Monitoring ───
-      # esanchezm/prometheus-qbittorrent-exporter scrapes the qBittorrent WebUI
-      # API. It runs in the host namespace (not the wg one) so the firewall
-      # interface for monitoring (tailscale0) is reachable; it dials qBittorrent
-      # via the wg bridge address. The auth-bypass on the bridge subnet means
-      # we don't need to plumb the WebUI password through another agenix secret
-      # (the existing one stores a PBKDF2 hash, not the plaintext we'd need).
+      # Run the exporter on the host so Prometheus can reach it over Tailscale.
       systemd.services.prometheus-qbittorrent-exporter = {
         description = "Prometheus qBittorrent exporter";
         wantedBy = [ "multi-user.target" ];
@@ -172,13 +143,9 @@ in
           Environment = [
             "QBITTORRENT_BASE_URL=http://${config.vpn.address}:${toString webuiPort}"
             "QBITTORRENT_USERNAME=admin"
-            # Auth bypass on the wg bridge subnet means any password is accepted.
             "QBITTORRENT_PASSWORD=ignored"
             "EXPORTER_PORT=${toString exporterPort}"
-            # Expose `qbittorrent_torrent_info` and friends. These are
-            # high-cardinality (one series per torrent) but the matching
-            # dashboard's torrent-list panels need them. ~hundreds of series
-            # max for a typical home setup — well within Prometheus's noise floor.
+            # The dashboard's torrent list requires per-torrent metrics.
             "ENABLE_HIGH_CARDINALITY=true"
             "ENABLE_INCREASED_CARDINALITY=true"
           ];
@@ -190,10 +157,7 @@ in
 
       monitoring.exporters.qbittorrent.port = exporterPort;
       monitoring.dashboards.qbittorrent = {
-        # Nixpkgs `prometheus-qbittorrent-exporter` ships martabal's fork
-        # (binary `qbit-exp`), not caseyscarborough's — different metric set,
-        # so the grafana.com dashboards (14708, 15116) have broken panels.
-        # The matching dashboard ships in the fork's source.
+        # The packaged fork uses different metric names. Take its dashboard from the same source.
         json = "${pkgs.prometheus-qbittorrent-exporter.src}/grafana/dashboard.json";
       };
 

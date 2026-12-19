@@ -8,7 +8,6 @@
       ...
     }:
     let
-      # All on the host (nixflix keeps the *arrs out of the VPN), on loopback.
       apps = {
         radarr = 7878;
         sonarr = 8989;
@@ -18,7 +17,6 @@
       };
       secret = name: { _secret = config.age.secrets.${name}.path; };
 
-      # The login of every *arr's web UI.
       arrConfig = name: {
         apiKey = secret "${name}-api-key";
         hostConfig = {
@@ -94,8 +92,7 @@
         seerr = {
           enable = true;
           apiKey = secret "seerr-api-key";
-          # Request in 1080p by default (the apps' built-in profile). Setting an
-          # instance replaces the one nixflix generates, so build on its default.
+          # An instance override replaces the entire generated profile. Extend the default.
           radarr = lib.mapAttrs (
             _: i: i // { activeProfileName = "HD-1080p"; }
           ) options.nixflix.seerr.radarr.default;
@@ -137,8 +134,6 @@
             port = apps.radarr;
             apikey = secret "radarr-api-key";
           };
-          # Asks Jellyfin to rescan an item once its subtitles change, with
-          # the key nixflix's own services use.
           jellyfin = {
             url = "http://127.0.0.1:${toString config.nixflix.jellyfin.network.internalHttpPort}";
             apikey = secret "jellyfin-api-key";
@@ -207,8 +202,7 @@
           }
         ) apps;
 
-      # ─── Monitoring (exportarr) ───
-      # The exporters read the same API keys nixflix and Bazarr's settings set.
+      # Use the same API keys as the services so credential rotation reaches the exporters.
       services.prometheus.exporters = lib.mapAttrs' (
         name: port:
         lib.nameValuePair "exportarr-${name}" {
@@ -224,9 +218,6 @@
         name: port: lib.nameValuePair "exportarr-${name}" { inherit port; }
       ) exporterPorts;
 
-      # onedr0p/exportarr's bundled "all-in-one" dashboard for Prowlarr +
-      # Radarr/Sonarr (the Lidarr, Readarr and Sabnzbd panels stay empty: we don't
-      # run them), from the source of the exporter we run.
       monitoring.dashboards.exportarr.json = "${config.services.prometheus.exporters.exportarr-radarr.package.src}/examples/grafana/dashboard2.json";
     };
 }

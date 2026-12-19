@@ -6,11 +6,7 @@
       cfg = config.vpn;
       exporterPort = 9586;
 
-      # Hand-written dashboard, kept as a static JSON file so UI edits can be
-      # round-tripped via `export-grafana-dashboard`. nixpkgs ships MindFlavor's
-      # wireguard exporter (`wireguard_sent_bytes_total` / `_received_` /
-      # `_latest_handshake_*`); the popular grafana.com dashboards (12177 etc.)
-      # target mdlayher's exporter with completely different metric names.
+      # Use a dashboard matching MindFlavor's metrics. Dashboards for mdlayher's exporter differ.
       wireguardDashboardJson = ./monitoring/dashboards/wireguard.json;
     in
     {
@@ -21,8 +17,6 @@
         self.modules.nixos.monitoring-options
       ];
 
-      # For the confined services: the namespace to join and the address the
-      # host (Caddy, exporters, other services) reaches them at.
       options.vpn = {
         namespace = lib.mkOption {
           type = lib.types.str;
@@ -39,7 +33,6 @@
       config = {
         age.secrets.mullvad-wg = {
           file = ../../secrets/mullvad-wg.age;
-          # vpn-confinement reads the file at activation as root.
         };
 
         nixflix.vpn = {
@@ -52,8 +45,6 @@
 
         vpnNamespaces.${cfg.namespace} = {
           portMappings = [
-            # Expose the wireguard exporter on the host so the Mac can scrape it.
-            # The exporter has to live inside the namespace because wg0 is here.
             {
               from = exporterPort;
               to = exporterPort;
@@ -62,7 +53,6 @@
           ];
         };
 
-        # ─── Monitoring ───
         services.prometheus.exporters.wireguard = {
           enable = true;
           listenAddress = "0.0.0.0";
@@ -71,8 +61,7 @@
           latestHandshakeDelay = true;
         };
 
-        # The wireguard exporter has to see wg0, which only exists inside the
-        # namespace. Confine the systemd unit there, as nixflix does its services.
+        # Only the VPN namespace can see wg0.
         systemd.services.prometheus-wireguard-exporter.vpnConfinement = {
           enable = true;
           vpnNamespace = cfg.namespace;
@@ -82,8 +71,6 @@
 
         monitoring.dashboards.wireguard.json = wireguardDashboardJson;
 
-        # The confined services fail closed, so a dead tunnel never leaks: it
-        # just stalls downloads silently. These make it loud.
         monitoring.alerts = {
           # WireGuard re-handshakes every 2 minutes while traffic flows; peers
           # stop accepting packets 3 minutes after the last one.
@@ -92,10 +79,14 @@
             expr = "wireguard_latest_handshake_delay_seconds > 300";
             description = "No WireGuard handshake with Mullvad for over 5 minutes: qBittorrent and slskd are offline. Check `journalctl -u wg` on the Pi.";
           };
-          # The exporter lives in the namespace and stops with it.
+          vpn-metrics = {
+            title = "VPN handshake metric missing";
+            expr = ''absent(wireguard_latest_handshake_delay_seconds{job="wireguard"}) and on() (up{job="wireguard"} == 1)'';
+            description = "The exporter is up but reports no handshake delay. Check its peers and metric names.";
+          };
           vpn-namespace = {
             title = "VPN namespace down";
-            expr = ''up{job="wireguard"} == 0'';
+            expr = ''up{job="wireguard"} == 0 or absent(up{job="wireguard"})'';
             description = "The wireguard exporter is unreachable: wg.service is probably stopped, which stops every confined service with it (or the whole Pi is down). Check `systemctl status wg` on the Pi.";
           };
         };

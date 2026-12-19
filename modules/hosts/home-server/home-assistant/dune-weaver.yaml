@@ -1,9 +1,4 @@
-# Nix-managed HA package (home-assistant-container.packages). Edit here.
-#
-# Dune Weaver rests while nobody is home: drawing is paused and the LEDs go
-# off, and both come back when someone arrives. The quiet-hours schedule is
-# the table's own Still Sands, set in the Dune Weaver app; this never touches
-# the table's settings.
+# The table manages quiet hours through Still Sands. Only adjust presence-dependent behavior here.
 
 automation:
   - id: dune_weaver_presence

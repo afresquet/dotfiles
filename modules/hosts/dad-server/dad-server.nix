@@ -5,12 +5,10 @@
   ...
 }:
 let
-  inherit (config.meta) keys tailnet;
+  inherit (config.meta) keys tailnet macMiniAddress;
   disk = "/dev/disk/by-id/ata-KINGSTON_SA400S37120G_50026B76827886F1";
 in
 {
-  # `nix run .#deploy-dad`: build here, copy over the tailnet and switch.
-  # Extra arguments go to nh (e.g. `-- --dry`).
   perSystem =
     { lib, pkgs, ... }:
     let
@@ -54,15 +52,13 @@ in
 
           networking.hostName = "Dad-Server";
 
-          # The tailnet policy has to let tag:dad reach the Mac mini's Loki.
-          # Without tailnet DNS (below) its name comes from /etc/hosts:
-          # Tailscale keeps a node's address for good.
-          networking.hosts."100.72.235.40" = [ "alvaros-mac-mini.${tailnet}" ];
+          # Dad-Server can't reach the tailnet resolver, so Loki needs a static host entry.
+          networking.hosts.${macMiniAddress} = [ "alvaros-mac-mini.${tailnet}" ];
           monitoring = {
             serverHost = "alvaros-mac-mini.${tailnet}";
             alerts.dad-home-assistant = {
               title = "Dad's Home Assistant is down";
-              expr = ''systemd_unit_state{instance=~"dad-server\\..*", name="podman-home-assistant.service", state="active"} == 0'';
+              expr = ''systemd_unit_state{instance="${config.monitoring.targetHost}:${toString config.monitoring.exporters.systemd.port}", name="podman-home-assistant.service", state="active"} == 0'';
               description = "The Home Assistant container isn't running on Dad-Server. Check `journalctl -u podman-home-assistant` there.";
             };
           };
@@ -76,11 +72,8 @@ in
           # Joins with a key created with tag:dad; the flag must match the
           # key's tags, or `tailscale up` refuses it.
           tailscale.authKey = ../../../secrets/tailscale-auth-dad.age;
-          # The tailnet's DNS is the Pi's Pi-hole, which the policy keeps
-          # tag:dad from reaching (and which shouldn't be its single point of
-          # failure anyway): resolve through the LAN's router instead.
+          # The tailnet policy blocks access to Pi-hole. Keep the LAN resolver.
           services.tailscale = {
-            # Exit node: browse from his connection. Turns on IP forwarding.
             useRoutingFeatures = "server";
             extraUpFlags = [
               "--advertise-tags=tag:dad"
@@ -96,24 +89,24 @@ in
           # CNAME chain) when queries carry EDNS0, so glibc gets nothing back.
           networking.resolvconf.dnsExtensionMechanism = false;
 
-          # http://home-assistant.local on the LAN, with no port: Avahi's name
-          # rather than the hostname, which the tailnet name comes from. A
-          # kernel redirect rather than a proxy, so HA sees the client's own
-          # address.
+          # Redirect locally so Home Assistant sees the original client address.
           services.avahi.settings.server = {
             host-name = "home-assistant";
             allow-interfaces = [ "enp3s0" ];
           };
+          # Forwarded HTTP from exit-node clients must keep its destination.
           networking.firewall = {
             extraCommands = ''
               for ipt in iptables ip6tables; do
+                # A firewall reload can leave the old, unrestricted redirect behind.
                 $ipt -t nat -D PREROUTING -p tcp --dport 80 -j REDIRECT --to-ports 8123 2>/dev/null || true
-                $ipt -t nat -A PREROUTING -p tcp --dport 80 -j REDIRECT --to-ports 8123
+                $ipt -t nat -D PREROUTING -i enp3s0 -m addrtype --dst-type LOCAL -p tcp --dport 80 -j REDIRECT --to-ports 8123 2>/dev/null || true
+                $ipt -t nat -A PREROUTING -i enp3s0 -m addrtype --dst-type LOCAL -p tcp --dport 80 -j REDIRECT --to-ports 8123
               done
             '';
             extraStopCommands = ''
               for ipt in iptables ip6tables; do
-                $ipt -t nat -D PREROUTING -p tcp --dport 80 -j REDIRECT --to-ports 8123 2>/dev/null || true
+                $ipt -t nat -D PREROUTING -i enp3s0 -m addrtype --dst-type LOCAL -p tcp --dport 80 -j REDIRECT --to-ports 8123 2>/dev/null || true
               done
             '';
           };
@@ -148,8 +141,7 @@ in
 
           zramSwap.enable = true;
 
-          # Keys only, no password at all: nobody logs in at the console, and
-          # sudo over SSH is already gated by the key.
+          # This headless account has no password. Remote administration uses SSH keys.
           users.users.${config.system.primaryUser} = {
             isNormalUser = true;
             extraGroups = [
@@ -170,8 +162,6 @@ in
           # wheel is root already through the sudo above.
           nix.settings.trusted-users = [ "@wheel" ];
 
-          # Headless and far away: upgrade (and reboot for a new kernel) only
-          # overnight, like the Pi.
           autoUpgrade = {
             allowReboot = true;
             dates = "02..05:00";

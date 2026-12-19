@@ -1,7 +1,3 @@
-# Machines with a screen. `nixos.desktop` is the shared system of the NixOS
-# desktops (desktop, laptop); `homeManager.desktop` the GUI layer every
-# graphical home gets (Macs included); `homeManager.linux-desktop` the
-# Hyprland session on top of it.
 {
   inputs,
   self,
@@ -37,8 +33,6 @@ in
         rex-rune
       ];
 
-      # A desktop is used during the day: stage the upgrade for the next boot
-      # and say when it ran.
       autoUpgrade = {
         operation = "boot";
         notify = true;
@@ -53,7 +47,6 @@ in
         xwayland.enable = true;
       };
 
-      # PAM service for the home-manager hyprlock module.
       security.pam.services.hyprlock = { };
 
       # SDDM takes its keyboard layout from here. `enable` stays although the
@@ -66,9 +59,7 @@ in
         };
       };
 
-      # Power button: a short press suspends; holding it for ~5s does a clean
-      # poweroff (logind's default long-press action is "ignore", so without this
-      # the only hold behaviour is the firmware's hard cut after ~10s).
+      # logind ignores long presses by default. Allow a clean shutdown before the firmware cuts power.
       services.logind.settings.Login = {
         HandlePowerKey = "suspend";
         HandlePowerKeyLongPress = "poweroff";
@@ -88,7 +79,6 @@ in
         initialHashedPassword = "$y$j9T$E.5Stg4OxQyS.Klz0g3bp.$vo08PBNqEDw8zn7ykhHoUwLEL7CdLHE2PoKXfGgTx88";
       };
 
-      # Release the stateful defaults were taken from at first install; leave it.
       system.stateVersion = "23.11";
 
       boot.kernelPackages = pkgs.linuxPackages_latest;
@@ -162,14 +152,12 @@ in
         wlogout
         zen-browser
         hyprland
-        # Hyprland integrations (modules/desktop/hyprland/).
         swaync-hyprland
         wlogout-hyprland
         waybar-hyprland
         auto-upgrade
       ];
 
-      # upgrade-notify's desktop notifications are notify-send.
       autoUpgrade.notify = true;
 
       home.sessionVariables = {

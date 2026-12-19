@@ -1,7 +1,4 @@
-# The harvest project's Attic cache on Home-Server (homelab/attic.nix), public
-# on the tailnet. Set system-wide because users aren't trusted, so the
-# project flake's own `nixConfig` caches would be ignored. Pushing is the
-# project's own business: it keeps its push token encrypted in its repo.
+# Untrusted users cannot add the project cache through the flake's nixConfig.
 { config, ... }:
 {
   flake.modules.darwin.fhs-cache.determinateNix.customSettings = {

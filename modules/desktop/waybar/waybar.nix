@@ -32,7 +32,6 @@
       };
 
       config = {
-        # Keep Stylix's palette and font, but style.css does all the layout.
         stylix.targets.waybar.addCss = false;
 
         programs.waybar = {
@@ -40,22 +39,17 @@
           settings.mainBar = {
             layer = "top";
             height = 34;
-            # Float the bar with the same gap Hyprland leaves around windows.
             margin-top = 8;
             margin-left = 8;
             margin-right = 8;
             spacing = 8;
-            # The center is empty, so let the sides use its space; with a fixed
-            # center the right side is capped at half the width and squeezes the
-            # language label to "…" on the laptop.
+            # A fixed center caps each side at half the bar and clips the laptop's language label.
             fixed-center = false;
             modules-right = [
               "group/status"
               "group/session"
             ];
 
-            # Machine status, after the compositor's keyboard layout; the stats
-            # drawer at the end opens to the left.
             "group/status" = {
               orientation = "horizontal";
               modules = [
@@ -70,8 +64,7 @@
                 "group/stats"
               ];
             };
-            # Apps and time. The tray lives here because sharing a group with it
-            # makes Waybar shorten the language label to "…".
+            # Grouping the tray with the language label causes Waybar to truncate it.
             "group/session" = {
               orientation = "horizontal";
               modules = [
@@ -90,7 +83,6 @@
               icon-size = 16;
             };
             privacy.icon-size = 14;
-            # Speaker: click to mute, right click for the mixer, scroll to change volume.
             pulseaudio =
               let
                 pavucontrol = lib.getExe pkgs.pavucontrol;
@@ -118,16 +110,10 @@
                   ];
                 };
               }
-              # Touchpads send many small scroll deltas, so the laptop needs a
-              # threshold or a swipe jumps the volume. Waybar applies the step and
-              # threshold to every device, so keep the desktop's 1% step and set
-              # the threshold just under one wheel notch: a mouse still moves 1%
-              # per notch, and the touchpad needs about as much movement per 1% as
-              # it did per 5% with a 5% step.
+              # Waybar shares the threshold across devices. Keep it below one mouse
+              # notch while filtering small touchpad deltas.
               // lib.optionalAttrs cfg.laptop { smooth-scrolling-threshold = 0.99; }
               // naturalScroll;
-            # Microphone: click to mute, right click for the mixer's input tab,
-            # scroll to change its volume.
             "pulseaudio#mic" =
               let
                 pavucontrol = lib.getExe pkgs.pavucontrol;
@@ -148,7 +134,6 @@
                 smooth-scrolling-threshold = 5;
               }
               // naturalScroll;
-            # Click opens nmtui in a terminal, like bluetui for Bluetooth.
             network =
               let
                 nmtui = lib.getExe' pkgs.networkmanager "nmtui";
@@ -294,8 +279,6 @@
                 };
               }
               // naturalScroll;
-            # Bell for SwayNotificationCenter: badge when something is waiting,
-            # crossed out in do-not-disturb. Click: open, right click: toggle DND.
             "custom/notification" =
               let
                 client = lib.getExe' config.services.swaync.package "swaync-client";

@@ -1,0 +1,67 @@
+{ self, lib, ... }:
+{
+  perSystem =
+    { pkgs, self', ... }:
+    let
+      test =
+        name: inputs: script:
+        pkgs.runCommand name
+          {
+            nativeBuildInputs = inputs;
+          }
+          ''
+            export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.org
+            export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.org
+            ${script}
+            touch "$out"
+          '';
+      inherit (self.darwinConfigurations.Alvaros-Mac-mini.config) monitoring;
+      alerts = lib.concatMap (
+        host:
+        lib.mapAttrsToList (name: a: {
+          alert = lib.replaceStrings [ "-" ] [ "_" ] name;
+          expr = "(${a.expr}) * 0 + 1";
+          inherit (a) for;
+        }) self.nixosConfigurations.${host}.config.monitoring.alerts
+      ) ([ "Home-Server" ] ++ monitoring.hosts);
+      json =
+        name: value: pkgs.writeText name (builtins.unsafeDiscardStringContext (builtins.toJSON value));
+    in
+    {
+      checks = {
+        github-agent-tests = test "github-agent-tests" [ pkgs.python3 pkgs.python3Packages.flake8 ] ''
+          ln -s ${../ai/agents/sessions.py} agent_sessions.py
+          export PYTHONPATH="$PWD:${../ai/github-agent}"
+          flake8 -j1 --ignore E501 ${../ai/github-agent}/*.py
+          python -B ${../../tests/github_agent_test.py}
+        '';
+        telegram-bridge-tests = test "telegram-bridge-tests" [ pkgs.python3 pkgs.python3Packages.flake8 ] ''
+          export PYTHONPATH=${../ai/agents}
+          flake8 -j1 --ignore E501 ${../ai/agents/telegram_bridge.py}
+          python -B ${../../tests/telegram_test.py}
+        '';
+        dotfiles-sync-tests = test "dotfiles-sync-tests" [ pkgs.git ] ''
+          bash ${../../tests/sync.sh} ${../nix/dotfiles-sync.sh}
+        '';
+        backup-tests = test "backup-tests" [ pkgs.git pkgs.sqlite pkgs.rsync ] ''
+          bash ${../../tests/backup.sh} ${../homelab/git-server-backup.sh}
+        '';
+        upgrade-pending-tests = test "upgrade-pending-tests" [ ] ''
+          bash ${../../tests/upgrade.sh} ${lib.getExe self'.packages.upgrade-pending}
+        '';
+        monitoring-tests = test "monitoring-tests" [ pkgs.prometheus.cli ] ''
+          promtool check config --syntax-only ${json "prometheus.yml" monitoring.scrapeConfig}
+          promtool check rules ${
+            json "alerts.yml" {
+              groups = [
+                {
+                  name = "homelab";
+                  rules = alerts;
+                }
+              ];
+            }
+          }
+        '';
+      };
+    };
+}

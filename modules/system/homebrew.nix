@@ -4,8 +4,6 @@
   # on PATH.
   flake.modules.darwin.homebrew.homebrew = {
     enable = true;
-    # Refresh the taps and upgrade the casks on every activation, so nobody
-    # has to run `brew update` by hand.
     onActivation = {
       autoUpdate = true;
       upgrade = true;

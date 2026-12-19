@@ -1,13 +1,15 @@
 # dotfiles
 
 Nix flake for every machine I use: two NixOS desktops, a Raspberry Pi
-home server, a headless Mac mini and a work MacBook, both on nix-darwin.
+home server, Dad’s headless NixOS server, a headless Mac mini and a work
+MacBook. Both Macs run nix-darwin.
 
 | Host | Platform | System config | Home config |
 |------|----------|---------------|-------------|
 | `Alvaro-Desktop` | NixOS, x86_64 | `nixosConfigurations.Alvaro-Desktop` | `homeConfigurations."afresquet@Alvaro-Desktop"` |
 | `Alvaro-Laptop` (Framework 13) | NixOS, x86_64 | `nixosConfigurations.Alvaro-Laptop` | `homeConfigurations."afresquet@Alvaro-Laptop"` |
 | `Home-Server` (Raspberry Pi 5) | NixOS, aarch64 | `nixosConfigurations.Home-Server` | `homeConfigurations."pi@Home-Server"` |
+| `Dad-Server` | NixOS, x86_64 | `nixosConfigurations.Dad-Server` | None (system only) |
 | `Alvaros-Mac-mini` | nix-darwin, aarch64 | `darwinConfigurations.Alvaros-Mac-mini` | `homeConfigurations."afresquet@Alvaros-Mac-mini"` |
 | `mac-afresquet` (work MacBook) | nix-darwin, aarch64 | `darwinConfigurations.mac-afresquet` | `homeConfigurations."alvaro.fresquet@mac-afresquet"` |
 
@@ -80,4 +82,26 @@ on each box.
 
 `nix fmt` formats with nixfmt, shfmt and friends; `nix flake check` also runs
 statix, deadnix, shellcheck and actionlint (via treefmt-nix) and evaluates every
-configuration.
+configuration. `nix run .#iets -- build .#checks` also runs the six regression
+checks for the agents, checkout sync, upgrade gate, backups and monitoring.
+
+## Unattended updates
+
+The checkout sync timer only fast-forwards a clean `main` tracking
+`origin/main`. Resolve divergent history manually. The weekly dependency
+update must still be based on the tested tip of `main` when it publishes.
+If the branch moves, run the workflow again against the new tip.
+
+The Telegram bridge stores pending messages, unsent replies and conversation
+IDs in a private SQLite file in the session directory. A restart during an
+agent turn reports the interruption so you can check what ran before retrying.
+
+## Data broker setup on the Mac mini
+
+Keep `~/.fuck_data_brokers` when migrating the machine. It tracks which
+brokers have already received requests. For a fresh installation, run
+`fuck-data-brokers setup` with the Proton mailbox marked reply-only and
+the addresses known to brokers listed separately. Configure Proton Mail
+Bridge with `fuck-data-brokers setup --mail bridge` using its local ports
+and exported PEM certificate. Run `fuck-data-brokers setup --simplelogin auto`
+to use a separate alias for each broker.

@@ -1,5 +1,4 @@
 let
-  # Shared by the home-manager aspect and the standalone `hx` package.
   settings = {
     theme = "catppuccin_mocha";
 
@@ -53,7 +52,6 @@ let
   };
 in
 {
-  # `nix run .#hx`: Helix with this config, for machines without it.
   perSystem =
     { pkgs, ... }:
     {
@@ -221,35 +219,23 @@ in
         };
 
         extraPackages = with pkgs; [
-          # nix
           nil
           nixfmt
-          # rust
           rust-analyzer
-          # html css json
           vscode-langservers-extracted
           prettier
-          # javascript typescript
           typescript
           typescript-language-server
-          # bash
           bash-language-server
-          # docker
           dockerfile-language-server
-          # toml
           taplo
-          # yaml
           yaml-language-server
-          # python
           pyright
           ruff
-          # go
           gopls
           gotools
           black
-          # sql
           sleek
-          # lldb
           lldb
         ];
       };

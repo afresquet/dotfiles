@@ -66,7 +66,6 @@ in
           description = "Reverse-proxied services keyed by an internal name.";
         };
 
-        # For Pi-hole, which resolves them to the Pi.
         hostnames = lib.mkOption {
           type = lib.types.listOf lib.types.str;
           readOnly = true;
@@ -121,9 +120,6 @@ in
 
         services.caddy = {
           enable = true;
-          # `servers { metrics }` is a global option (not per-vhost) that turns
-          # on HTTP request metric collection across all servers Caddy runs.
-          # Without it, only Caddy's own runtime metrics would be exposed.
           globalConfig = ''
             servers {
               metrics
@@ -149,9 +145,6 @@ in
             };
         };
 
-        # Contribute Caddy's metrics endpoint to the monitoring registry so the
-        # Mac-side Prometheus scrapes it without the monitoring module needing
-        # to know about Caddy.
         monitoring.exporters.caddy.port = metricsPort;
       };
     };

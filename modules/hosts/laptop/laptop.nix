@@ -1,4 +1,3 @@
-# Alvaro-Laptop: the NixOS Framework laptop and its home config.
 {
   inputs,
   self,
@@ -35,24 +34,16 @@ in
             rexPhone
           ];
 
-          # The 7040 firmware has no S3 ("deep"), only s2idle, which reaches
-          # hardware sleep fine but still drains the battery over a night or a
-          # weekend in a bag. On battery, closing the lid suspends and
-          # hibernates to swap (larger than RAM) after an hour; on AC it only
-          # suspends. The swap is named so the initrd resumes from it without
-          # relying on the HibernateLocation EFI variable.
+          # This laptop only supports s2idle. Hibernate on battery to limit standby
+          # drain and use a fixed resume device so recovery doesn't depend on EFI variables.
           boot.resumeDevice = "/dev/disk/by-uuid/f4255621-4c0b-46d2-9c61-137acab7266b";
           services.logind.settings.Login = {
             HandleLidSwitch = "suspend-then-hibernate";
             HandleLidSwitchExternalPower = "suspend";
           };
           systemd.sleep.settings.Sleep.HibernateDelaySec = "1h";
-          # An image only resumes under the kernel that wrote it, but auto-upgrade
-          # (operation "boot") and `nh os boot` make a newer generation, often with
-          # a newer kernel, the default entry while the old one keeps running.
-          # Waking from hibernation then booted that entry, failed to resume and
-          # started fresh. Boot the running entry once after hibernating, and
-          # drop the one-shot again if the machine wakes before it hibernates.
+          # A staged upgrade can change the default kernel. Resume with the kernel
+          # that wrote the image, then clear the override if sleep ends early.
           environment.etc."systemd/system-sleep/boot-current-entry".source = lib.getExe (
             pkgs.writeShellApplication {
               name = "boot-current-entry";
@@ -71,10 +62,7 @@ in
             }
           );
 
-          # fprintd is enabled by nixos-hardware. SDDM authenticates through the
-          # `login` stack, where pam_fprintd runs before pam_unix and blocks on the
-          # sensor after a password is typed. Keep login password-only (the password
-          # is also what unlocks gnome-keyring).
+          # Fingerprint PAM blocks SDDM after password entry. The keyring also needs the password.
           security.pam.services.login.fprintAuth = false;
           # Hyprlock handles fingerprint natively alongside the password field, so
           # its PAM stack (defined in the desktop aspect) must stay password-only too.

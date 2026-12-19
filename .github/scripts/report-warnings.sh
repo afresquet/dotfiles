@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-# Usage: report-warnings.sh < warnings   (eval-configs.sh output for main)
-#
-# Keeps the "Evaluation warnings" issue in sync with main. A new or changed
-# set of warnings comments on the issue (or opens it) and messages Telegram;
-# the same set as last reported does nothing, so pushes while a warning is
-# open stay quiet; no warnings closes the issue. Each report carries a hash
-# of the warnings to compare against. Needs RUN_URL plus notify.sh's
-# environment.
+# Usage: report-warnings.sh < warnings
+# Hash the report so unchanged warnings don't generate repeat notifications.
 set -euo pipefail
 
 title="Evaluation warnings"

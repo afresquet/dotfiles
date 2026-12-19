@@ -1,6 +1,3 @@
-# CouchDB as the server for Obsidian's Self-hosted LiveSync plugin, at
-# https://obsidian.<domain> (Obsidian on iOS only syncs over HTTPS with a
-# trusted certificate).
 { inputs, self, ... }:
 {
   flake.modules.nixos.obsidian-livesync =
@@ -31,8 +28,6 @@
       services.couchdb = {
         enable = true;
         extraConfigFiles = [ config.age.secrets.couchdb-admin.path ];
-        # What the LiveSync docs ask for: auth on every request, room for
-        # large attachments, and CORS for the desktop and mobile app origins.
         extraConfig = {
           couchdb = {
             single_node = true;
@@ -54,7 +49,6 @@
             credentials = true;
             origins = "app://obsidian.md,capacitor://localhost,http://localhost";
           };
-          # Built-in metrics on a separate, unauthenticated port.
           prometheus = {
             additional_port = true;
             bind_address = "0.0.0.0";
@@ -99,11 +93,8 @@
       };
     };
 
-  # A machine that keeps a live copy of the vault (for agents to work on)
-  # without anyone using Obsidian there. No headless LiveSync client follows
-  # the plugin's format, so the app itself runs, kept open by launchd in the
-  # login session. The plugin is set up once by hand (Setup URI and
-  # passphrase), since its settings hold the CouchDB credentials.
+  # LiveSync needs the Obsidian app running in a login session. Configure the
+  # plugin manually so CouchDB credentials stay out of the store.
   flake.modules.homeManager.obsidian-livesync =
     {
       lib,
@@ -124,7 +115,6 @@
               ''/bin/wait4path "$0" && exec "$0" "$@"''
               "${config.programs.obsidian.package}/Applications/Obsidian.app/Contents/MacOS/Obsidian"
             ];
-            # Relaunched if it quits or crashes, so the copy never goes stale.
             KeepAlive = true;
             RunAtLoad = true;
             ThrottleInterval = 60;

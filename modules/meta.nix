@@ -1,5 +1,3 @@
-# Values every host and aspect shares, read from the flake-parts scope as
-# `config.meta.<name>` (aspect files close over it).
 { lib, ... }:
 let
   inherit (lib) mkOption types;
@@ -11,11 +9,16 @@ in
       default = "tail606ad7.ts.net";
       description = ''
         Tailscale MagicDNS suffix. Find with
-        `tailscale status --self --json | jq -r .MagicDNSSuffix`. Per-host IPs
-        are not stored: anything that needs an address uses an FQDN like
-        "alvaros-mac-mini.<tailnet>" or discovers it at runtime with
+        `tailscale status --self --json | jq -r .MagicDNSSuffix`. Prefer an FQDN like
+        "alvaros-mac-mini.<tailnet>" or discover the address at runtime with
         `tailscale ip -4`.
       '';
+    };
+
+    macMiniAddress = mkOption {
+      type = types.str;
+      default = "100.72.235.40";
+      description = "Mac mini Tailscale IPv4 address for hosts without MagicDNS.";
     };
 
     domain = mkOption {
@@ -28,7 +31,6 @@ in
       '';
     };
 
-    # The person the machines belong to.
     user = {
       name = mkOption {
         type = types.str;
@@ -49,8 +51,6 @@ in
     };
 
     agent = mkOption {
-      # Each agent's aspect adds it to the `agents` registry (modules/ai/agents);
-      # the options this is the default of check the name.
       type = types.str;
       default = "antigravity";
       description = ''
@@ -66,8 +66,6 @@ in
       description = "Flake reference of this repository on GitHub.";
     };
 
-    # Read by SDDM (through services.xserver.xkb) and by Hyprland, whose
-    # home-manager config cannot see the NixOS options.
     keyboard = {
       layout = mkOption {
         type = types.str;
@@ -94,8 +92,6 @@ in
       description = "Font family of the greeter and, in its Mono variant, of everything Stylix themes.";
     };
 
-    # The Mac mini's monitoring daemons, which the Pi proxies to and ships logs
-    # to.
     ports = mkOption {
       type = types.attrsOf types.port;
       default = {

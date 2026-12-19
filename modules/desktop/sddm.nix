@@ -21,8 +21,6 @@ in
     in
     {
       options.sddm = {
-        # Extra KEY=VALUE pairs for the greeter process, e.g. a per-host
-        # QT_SCALE_FACTOR. Merged into SDDM's single GreeterEnvironment string.
         greeterEnvironment = lib.mkOption {
           type = lib.types.listOf lib.types.str;
           default = [ ];
@@ -33,7 +31,6 @@ in
         services.displayManager.sddm = {
           enable = true;
           wayland.enable = true;
-          # The Catppuccin theme is QML for Qt6.
           package = pkgs.kdePackages.sddm;
           theme = "catppuccin-${flavor}-${accent}";
           settings = {
@@ -51,7 +48,6 @@ in
           };
         };
 
-        # Match the palette, font and wallpaper of the home config.
         environment.systemPackages = [
           (pkgs.catppuccin-sddm.override {
             inherit flavor accent;

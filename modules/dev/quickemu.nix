@@ -3,13 +3,6 @@
   flake.modules.nixos.quickemu =
     { pkgs, ... }:
     {
-      # Bundles qemu, swtpm (Windows 11 TPM) and spice-gtk (`spicy`, the viewer
-      # that does USB redirection without needing root or udev rules).
-      # spice-gtk is exposed separately so `spicy` can reattach to a VM that is
-      # already running, e.g. `spicy -h 127.0.0.1 -p <spice_port>`.
-      # qemu and swtpm are also exposed directly so a VM can be driven by hand
-      # without quickemu: quickemu keeps its copies private, so `qemu-system-x86_64`
-      # and the OVMF firmware under share/qemu are otherwise not on PATH.
       environment.systemPackages = with pkgs; [
         quickemu
         spice-gtk
@@ -18,9 +11,6 @@
       ];
     };
 
-  # Hands the desktop's Matisse USB controller to VMs via VFIO. No host imports
-  # it: it takes the controller away from the host entirely, so it is only
-  # worth importing while a guest actually needs real USB hardware.
   flake.modules.nixos.quickemu-usb-passthrough =
     { config, pkgs, ... }:
     {
@@ -29,19 +19,12 @@
         quickemu
       ];
 
-      # SPICE USB redirection needs `spice-client-glib-usb-acl-helper` to be setuid,
-      # otherwise spicy fails with "Error setting facl: Operation not permitted" —
-      # /dev/bus/usb nodes are root:root 0664 and passthrough needs write access.
+      # SPICE needs the privileged ACL helper to grant the session write access to USB devices.
       virtualisation.spiceUSBRedirection.enable = true;
 
-      # Dedicate the Matisse USB controller (0e:00.3, alone in IOMMU group 21) to
-      # VMs via VFIO. Emulated USB cannot carry the Xbox GIP protocol — the pad
-      # enumerates in Windows but never completes its handshake, so no input device
-      # is created — and passing real hardware through is the only thing that works.
-      #
-      # This removes the controller from Linux entirely: only its own ports (usb3,
-      # usb4) are affected. Keyboard, mouse, Bluetooth and AURA are on the chipset
-      # controller at 01:00.0 and are untouched. Exactly one device matches this ID.
+      # Emulated USB breaks the Xbox GIP handshake. Pass through the isolated
+      # Matisse controller, which removes its ports from Linux. Keep input devices
+      # on the chipset controller.
       boot.initrd.kernelModules = [
         "vfio_pci"
         "vfio_iommu_type1"
