@@ -64,7 +64,7 @@ in
     keys.homeServer
     keys.homeServerHost
   ];
-  # Desktop MAC address for wake-desktop: raw single-line file.
+  # Desktop MAC address for Home Assistant's Wake desktop button.
   "desktop-mac.age".publicKeys = [
     keys.afresquet
     keys.homeServer

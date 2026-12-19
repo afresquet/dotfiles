@@ -18,7 +18,6 @@ in
         {
           config,
           lib,
-          pkgs,
           ...
         }:
         {
@@ -62,6 +61,7 @@ in
               laundry_done = ./home-assistant/laundry-done.yaml;
               nyx_food = ./home-assistant/nyx-food.yaml;
               samsung_tv = ./home-assistant/samsung-tv.yaml;
+              wake_desktop = ./home-assistant/wake-desktop.yaml;
             };
           };
           reverseProxy.services = {
@@ -119,17 +119,12 @@ in
           networking.networkmanager.dns = "none";
           networking.nameservers = [ "127.0.0.1" ];
 
-          age.secrets.desktop-mac = {
-            file = ../../../secrets/desktop-mac.age;
-            owner = config.system.primaryUser;
-          };
-          environment.systemPackages = [
-            (pkgs.writeShellApplication {
-              name = "wake-desktop";
-              text = ''
-                exec ${lib.getExe pkgs.wakeonlan} "$(<${config.age.secrets.desktop-mac.path})"
-              '';
-            })
+          age.secrets.desktop-mac.file = ../../../secrets/desktop-mac.age;
+          virtualisation.oci-containers.containers.home-assistant.volumes = [
+            "${config.age.secrets.desktop-mac.path}:/run/desktop-mac:ro"
+          ];
+          systemd.services.podman-home-assistant.restartTriggers = [
+            config.age.secrets.desktop-mac.file
           ];
 
           # Headless: nobody is around to reboot it for a kernel update.

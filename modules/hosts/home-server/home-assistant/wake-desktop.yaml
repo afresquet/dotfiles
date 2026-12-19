@@ -1,0 +1,28 @@
+# Nix-managed HA package (home-assistant-container.packages). Edit here.
+wake_on_lan:
+
+template:
+  - button:
+      - name: Wake desktop
+        unique_id: wake_alvaro_desktop
+        icon: mdi:desktop-tower
+        press:
+          - event: wake_alvaro_desktop_requested
+
+automation:
+  - id: wake_alvaro_desktop
+    alias: Wake Alvaro-Desktop
+    triggers:
+      - trigger: event
+        event_type: wake_alvaro_desktop_requested
+    actions:
+      # Require an actual event because automation.trigger accepts caller-supplied variables.
+      - condition: template
+        value_template: >-
+          {{ trigger is defined and trigger.platform == 'event'
+             and trigger.event is defined and not (trigger.event is mapping)
+             and trigger.event.context is defined
+             and trigger.event.context.user_id == '4e970829494c41c5bbcdba5766836d61' }}
+      - action: wake_on_lan.send_magic_packet
+        data:
+          mac: !include /run/desktop-mac
