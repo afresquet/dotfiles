@@ -1,0 +1,108 @@
+# Nix-managed HA package (home-assistant-container.packages). Edit here.
+
+input_boolean:
+  christmas_tree_manual_off:
+    name: Christmas tree manually switched off
+
+automation:
+  - id: christmas_tree
+    alias: Christmas tree lights
+    # Queue the plug's own off event until the timer reset has finished.
+    mode: queued
+    triggers:
+      - trigger: time
+        at: "09:00:00"
+        id: morning
+      - trigger: time
+        at: "23:00:00"
+      - trigger: homeassistant
+        event: start
+      - trigger: state
+        entity_id:
+          - person.alvaro
+          - person.iryna
+        to: null
+      - trigger: state
+        entity_id: light.christmas_tree
+        to: "off"
+        id: switched_off
+      - trigger: state
+        entity_id: light.christmas_tree
+        to: "on"
+        id: switched_on
+      # The lights draw about 7.7 W. Their six-hour timer leaves the plug on.
+      - trigger: numeric_state
+        entity_id: sensor.christmas_tree_power
+        below: 1
+        for:
+          seconds: 30
+        id: timer
+    actions:
+      - variables:
+          allowed: >-
+            {{ 9 <= now().hour < 23 and
+               (is_state('person.alvaro', 'home') or is_state('person.iryna', 'home')) }}
+      - if:
+          - condition: trigger
+            id: [morning, switched_on]
+        then:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.christmas_tree_manual_off
+      - choose:
+          - conditions: "{{ not allowed }}"
+            sequence:
+              - condition: state
+                entity_id: light.christmas_tree
+                state: "on"
+              - action: light.turn_off
+                target:
+                  entity_id: light.christmas_tree
+          - conditions:
+              - condition: trigger
+                id: switched_off
+              # Restoring an off plug after a reconnect isn't a manual shutoff.
+              - "{{ trigger.from_state is not none and trigger.from_state.state == 'on' }}"
+              - condition: state
+                entity_id: light.christmas_tree
+                state: "off"
+            sequence:
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.christmas_tree_manual_off
+          - conditions:
+              - condition: trigger
+                id: timer
+              - condition: state
+                entity_id: light.christmas_tree
+                state: "on"
+              - condition: numeric_state
+                entity_id: sensor.christmas_tree_power
+                below: 1
+            sequence:
+              - action: light.turn_off
+                target:
+                  entity_id: light.christmas_tree
+              - wait_template: "{{ is_state('light.christmas_tree', 'off') }}"
+                timeout: "00:00:10"
+                continue_on_timeout: false
+              - delay:
+                  seconds: 2
+              - condition: template
+                value_template: >-
+                  {{ 9 <= now().hour < 23 and
+                     (is_state('person.alvaro', 'home') or is_state('person.iryna', 'home')) }}
+              - action: light.turn_on
+                target:
+                  entity_id: light.christmas_tree
+          - conditions:
+              - condition: state
+                entity_id: input_boolean.christmas_tree_manual_off
+                state: "off"
+              - condition: state
+                entity_id: light.christmas_tree
+                state: "off"
+            sequence:
+              - action: light.turn_on
+                target:
+                  entity_id: light.christmas_tree

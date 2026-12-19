@@ -57,6 +57,7 @@ in
           home-assistant-container = {
             hacs.enable = true;
             packages = {
+              christmas_tree = ./home-assistant/christmas-tree.yaml;
               dune_weaver = ./home-assistant/dune-weaver.yaml;
               laundry_done = ./home-assistant/laundry-done.yaml;
               nyx_food = ./home-assistant/nyx-food.yaml;
