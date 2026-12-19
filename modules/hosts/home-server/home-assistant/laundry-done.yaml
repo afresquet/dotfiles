@@ -4,29 +4,30 @@ automation:
   - id: laundry_done
     alias: Laundry done
     description: >-
-      Detect end of wash cycle via vibration. Nag whoever is home until
-      acknowledged; if nobody is home, notify once and resume nagging on arrival.
+      Detect the end of a wash cycle from the plug's current readings. Remind whoever
+      is home until acknowledged. If nobody is home, notify once and resume on arrival.
     triggers:
-      - trigger: state
-        entity_id: binary_sensor.laundry_vibration
-        to: "on"
+      # The plug can keep reporting the last active wattage after current drops to zero.
+      - trigger: numeric_state
+        entity_id: sensor.washing_machine_current
+        above: 0.1
+        for:
+          minutes: 1
     actions:
       - variables:
-          started: "{{ now().isoformat() }}"
           people:
             - person: person.alvaro
               notify: notify.mobile_app_alvaros_iphone
             - person: person.iryna
               notify: notify.mobile_app_irynas_iphone
           all_phones: "{{ people | map(attribute='notify') | list }}"
+      # The motor can pause between stages of the wash.
       - wait_for_trigger:
-          - trigger: state
-            entity_id: binary_sensor.laundry_vibration
-            to: "off"
+          - trigger: numeric_state
+            entity_id: sensor.washing_machine_current
+            below: 0.1
             for:
               minutes: 10
-      - condition: template
-        value_template: "{{ now() - as_datetime(started) > timedelta(minutes=20) }}"
       - repeat:
           sequence:
             - variables:
