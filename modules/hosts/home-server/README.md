@@ -92,21 +92,10 @@ URL: `https://home-assistant.home.afresquet.com/`
 
 1. First-run wizard: create admin user, pick location/timezone.
 2. Skip integration prompts — set those up later.
-3. Add the trusted-proxy block to `/var/lib/home-assistant/configuration.yaml`
-   so HA accepts requests from caddy:
-
-   ```sh
-   sudo tee -a /var/lib/home-assistant/configuration.yaml > /dev/null <<'EOF'
-
-   http:
-     use_x_forwarded_for: true
-     trusted_proxies:
-       - 127.0.0.1
-   EOF
-   sudo systemctl restart podman-home-assistant.service
-   ```
-
-   (HA is the container-based service in this stack; everything else is native.)
+3. For a fresh install, open HA directly on the Pi's LAN address at port
+   8123. In **Settings → System → Network → HTTP**, enable **Trust
+   X-Forwarded-For** and add `127.0.0.1` to **Trusted proxies** for Caddy.
+   Confirm the settings and verify access through the HTTPS URL above.
 
 ### Sonos
 
