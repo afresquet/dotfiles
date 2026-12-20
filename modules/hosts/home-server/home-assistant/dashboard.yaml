@@ -1,0 +1,429 @@
+title: Our home
+views:
+  - title: Home
+    path: home
+    icon: mdi:home-heart
+    type: sections
+    max_columns: 3
+    header:
+      layout: responsive
+      badges_position: bottom
+      card:
+        type: markdown
+        text_only: true
+        content: |
+          # Good {{ 'morning' if now().hour < 12 else 'afternoon' if now().hour < 18 else 'evening' }}
+          {{ now().strftime('%A, %d %B') }}
+    badges:
+      - type: entity
+        entity: person.alvaro
+        name: Alvaro
+        show_name: true
+        show_entity_picture: true
+      - type: entity
+        entity: person.iryna
+        name: Iryna
+        show_name: true
+        show_entity_picture: true
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Living room
+            icon: mdi:sofa-outline
+            badges:
+              - type: entity
+                entity: sensor.temperature_living_room_humidity
+                icon: mdi:water-percent
+                show_state: true
+                color: blue
+          - type: sensor
+            entity: sensor.temperature_living_room_temperature
+            name: Temperature · 24 h
+            graph: line
+            hours_to_show: 24
+            color: amber
+            grid_options: &wide
+              columns: 12
+              rows: auto
+          - type: heading
+            heading: Bedroom
+            icon: mdi:bed-king-outline
+            badges:
+              - type: entity
+                entity: sensor.temperature_bedroom_humidity
+                icon: mdi:water-percent
+                show_state: true
+                color: blue
+          - type: sensor
+            entity: sensor.temperature_bedroom_temperature
+            name: Temperature · 24 h
+            graph: line
+            hours_to_show: 24
+            color: blue
+            grid_options: *wide
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Living room
+            icon: mdi:remote-tv
+          - type: tile
+            entity: media_player.tv_living_room
+            name: Samsung TV
+            color: indigo
+            icon_tap_action:
+              action: toggle
+            tap_action:
+              action: navigate
+              navigation_path: /dashboard-house/media
+          - type: tile
+            entity: media_player.living_room_living_room
+            name: Sonos Arc
+            tap_action:
+              action: navigate
+              navigation_path: /dashboard-house/media
+          - type: tile
+            entity: light.duneweaverpro_leds
+            name: Sand table
+            color: amber
+            features:
+              - type: light-brightness
+            grid_options: *wide
+          - type: heading
+            heading: Dining room
+            icon: mdi:table-chair
+          - type: tile
+            entity: light.christmas_tree
+            name: Christmas tree
+            icon: mdi:pine-tree
+            color: green
+          - type: tile
+            entity: media_player.dining_room_dining_room
+            name: Sonos Beam
+            tap_action:
+              action: navigate
+              navigation_path: /dashboard-house/media
+          - type: heading
+            heading: Office
+            icon: mdi:desk
+          - type: tile
+            entity: button.wake_desktop
+            name: Wake desktop
+            icon: mdi:desktop-tower-monitor
+            hide_state: true
+            tap_action: &wake
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.wake_desktop
+              confirmation:
+                text: Wake the office desktop?
+            icon_tap_action: *wake
+          - type: tile
+            entity: media_player.office_office
+            name: Sonos Era
+            tap_action:
+              action: navigate
+              navigation_path: /dashboard-house/media
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Kitchen
+            icon: mdi:washing-machine
+          - type: markdown
+            content: |
+              {% set amps = states('sensor.washing_machine_current') %}
+              {% if not is_number(amps) %}
+              ### Washer offline
+              {% elif amps | float > 0.1 %}
+              ### Washer running
+              {% elif state_attr('automation.laundry_done', 'current') | int(0) > 0 %}
+              ### Washer stopped · cycle or reminder active
+              {% else %}
+              ### Washer idle
+              {% endif %}
+              {{ states('sensor.washing_machine_current', with_unit=True) }} · {{ states('sensor.washing_machine_energy_today', with_unit=True) }} today
+            grid_options: *wide
+          - type: heading
+            heading: Living room · Floor care
+            icon: mdi:robot-vacuum
+            tap_action:
+              action: navigate
+              navigation_path: /dashboard-house/care
+          - type: tile
+            entity: vacuum.l50_pro_ultra
+            name: Dreame L50
+            tap_action:
+              action: navigate
+              navigation_path: /dashboard-house/care
+            icon_tap_action:
+              action: more-info
+            grid_options: *wide
+          - type: tile
+            entity: binary_sensor.nyx_food_vibration
+            name: Nyx’s bowl · Last activity
+            icon: mdi:cat
+            state_content: last_changed
+            grid_options: *wide
+          - type: heading
+            heading: Sand table
+            icon: mdi:draw
+          - type: tile
+            entity: sensor.duneweaverpro_state
+            name: Dune Weaver
+            icon: mdi:chart-bell-curve
+            color: amber
+            grid_options: *wide
+            tap_action:
+              action: navigate
+              navigation_path: /dashboard-house/media
+
+  - title: Media
+    path: media
+    icon: mdi:music-box-multiple-outline
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Music
+            icon: mdi:speaker-multiple
+          - type: tile
+            entity: media_player.living_room_living_room
+            name: Living room · Arc Ultra
+            color: indigo
+            state_content: &track
+              - state
+              - media_title
+            features: &playback
+              - type: media-player-playback
+                controls:
+                  - media_previous_track
+                  - media_play_pause
+                  - media_next_track
+              - type: media-player-volume-slider
+            grid_options: *wide
+          - type: tile
+            entity: media_player.dining_room_dining_room
+            name: Dining room · Beam
+            color: deep-orange
+            state_content: *track
+            features: *playback
+            grid_options: *wide
+          - type: tile
+            entity: media_player.office_office
+            name: Office · Era 100
+            color: teal
+            state_content: *track
+            features: *playback
+            grid_options: *wide
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Living room TV
+            icon: mdi:television
+          - type: media-control
+            entity: media_player.tv_living_room
+            grid_options: *wide
+          - type: entities
+            show_header_toggle: false
+            entities:
+              - entity: sensor.living_room_tv_source
+                name: Input
+              - entity: sensor.living_room_tv_foreground_app
+                name: App
+              - entity: select.living_room_living_room_speech_enhancement
+                name: Dialogue
+            visibility:
+              - condition: state
+                entity: media_player.tv_living_room
+                state: "on"
+            grid_options: *wide
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Dune Weaver
+            icon: mdi:draw
+          - type: tile
+            entity: light.duneweaverpro_leds
+            name: Table lighting
+            color: amber
+            features:
+              - type: light-brightness
+            grid_options: *wide
+          - type: entities
+            show_header_toggle: false
+            entities:
+              - entity: sensor.duneweaverpro_state
+                name: Motion
+              - entity: select.duneweaverpro_pattern
+                name: Pattern
+              - entity: number.duneweaverpro_speed
+                name: Speed
+            grid_options: *wide
+          - type: tile
+            entity: button.duneweaverpro_pause
+            name: Pause
+            icon: mdi:pause
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.duneweaverpro_pause
+            visibility:
+              - condition: state
+                entity: sensor.duneweaverpro_state
+                state: Run
+          - type: tile
+            entity: button.duneweaverpro_resume
+            name: Resume
+            icon: mdi:play
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.duneweaverpro_resume
+            visibility:
+              - condition: state
+                entity: sensor.duneweaverpro_state
+                state: Hold
+          - type: tile
+            entity: button.duneweaverpro_skip_pattern
+            name: Skip pattern
+            icon: mdi:skip-next
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.duneweaverpro_skip_pattern
+            visibility:
+              - condition: state
+                entity: sensor.duneweaverpro_state
+                state: Run
+
+  - title: Care
+    path: care
+    icon: mdi:robot-vacuum
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Dreame L50
+            icon: mdi:robot-vacuum
+          - type: markdown
+            content: |
+              ### Vacuum offline
+              Check the Dreame integration and the robot’s connection. Controls will return when it reconnects.
+            visibility:
+              - condition: state
+                entity: vacuum.l50_pro_ultra
+                state: [unavailable, unknown]
+            grid_options: *wide
+          - type: tile
+            entity: vacuum.l50_pro_ultra
+            name: Cleaning
+            features:
+              - type: vacuum-commands
+                commands: [start_pause, return_home]
+            visibility: &online
+              - condition: state
+                entity: vacuum.l50_pro_ultra
+                state_not: [unavailable, unknown]
+            grid_options: *wide
+          - type: picture-entity
+            entity: camera.l50_pro_ultra_map
+            show_name: false
+            show_state: false
+            visibility:
+              - condition: state
+                entity: camera.l50_pro_ultra_map
+                state_not: [unavailable, unknown]
+            grid_options: *wide
+          - type: entities
+            entities:
+              - entity: sensor.l50_pro_ultra_battery_level
+                name: Battery
+              - entity: sensor.l50_pro_ultra_current_room
+                name: Room
+              - entity: sensor.l50_pro_ultra_cleaning_progress
+                name: Progress
+              - entity: sensor.l50_pro_ultra_cleaned_area
+                name: Area cleaned
+              - entity: sensor.l50_pro_ultra_cleaning_time
+                name: Duration
+            visibility: *online
+            grid_options: *wide
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Kitchen laundry
+            icon: mdi:washing-machine
+          - type: sensor
+            entity: sensor.washing_machine_current
+            name: Washer current · 6 h
+            hours_to_show: 6
+            graph: line
+            color: teal
+            grid_options: *wide
+          - type: tile
+            entity: sensor.washing_machine_energy_today
+            name: Today
+          - type: tile
+            entity: sensor.washing_machine_energy_yesterday
+            name: Yesterday
+          - type: heading
+            heading: Sensor batteries
+            icon: mdi:battery-medium
+          - type: entities
+            entities:
+              - entity: sensor.temperature_living_room_battery
+                name: Living room
+              - entity: sensor.temperature_bedroom_battery
+                name: Bedroom
+              - entity: sensor.nyx_food_battery
+                name: Nyx’s bowl
+              - entity: sensor.laundry_battery
+                name: Laundry
+            grid_options: *wide
+
+      - type: grid
+        visibility: *online
+        cards:
+          - type: heading
+            heading: Robot maintenance
+            icon: mdi:tools
+          - type: entities
+            entities:
+              - entity: sensor.l50_pro_ultra_error
+                name: Robot
+              - entity: sensor.l50_pro_ultra_low_water_warning
+                name: Water
+              - entity: sensor.l50_pro_ultra_self_wash_base_status
+                name: Dock
+            grid_options: *wide
+          - type: heading
+            heading: Service life remaining
+            heading_style: subtitle
+          - type: tile
+            entity: sensor.l50_pro_ultra_main_brush_left
+            name: Main brush
+          - type: tile
+            entity: sensor.l50_pro_ultra_side_brush_left
+            name: Side brush
+          - type: tile
+            entity: sensor.l50_pro_ultra_filter_left
+            name: Filter
+          - type: tile
+            entity: sensor.l50_pro_ultra_sensor_dirty_left
+            name: Sensors

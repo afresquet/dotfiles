@@ -108,7 +108,13 @@ URL: `https://home-assistant.home.afresquet.com/`
 
    (HA is the container-based service in this stack; everything else is native.)
 
-### HomeKit
+### Dashboard and HomeKit
+
+**Our home** lives in HA storage. Edit it in the app. No UI data is
+exported to Git. On a fresh install, create an empty dashboard with URL
+`dashboard-house`, then paste `home-assistant/dashboard.yaml` into its raw
+configuration editor. The file is a recovery copy, so back up HA storage
+to retain subsequent changes.
 
 Both HomeKit bridges use `home-assistant/homekit-entities.json`. To get a
 stable fingerprint without publishing a device address, substitute the

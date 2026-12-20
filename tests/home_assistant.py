@@ -57,3 +57,16 @@ for branch in ("then", "else"):
     notify = branches[branch][0]["repeat"]["sequence"][0]
     assert notify["data"]["data"]["tag"] == clear_action["data"]["data"]["tag"]
 assert branches["else"][1]["timeout"] == {"minutes": 10}
+
+source = Path("dashboard.yaml").read_text()
+views = yaml.safe_load(source)["views"]
+assert [v["path"] for v in views] == ["home", "media", "care"]
+paths = {"/dashboard-house/" + v["path"] for v in views}
+assert set(re.findall(r"navigation_path: (.+)", source)) <= paths
+assert "switch.living_room" not in source and "switch.washing_machine" not in source
+cards = [c for v in views for s in v["sections"] for c in s["cards"]]
+controls = [c for c in cards if any(f["type"] == "vacuum-commands" for f in c.get("features", []))]
+assert len(controls) == 1
+assert controls[0]["visibility"] == [
+    {"condition": "state", "entity": "vacuum.l50_pro_ultra", "state_not": ["unavailable", "unknown"]}
+]
