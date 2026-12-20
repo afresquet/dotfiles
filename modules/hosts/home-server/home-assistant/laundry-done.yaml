@@ -1,14 +1,18 @@
+input_boolean:
+  laundry_reminders_pending:
+    name: Laundry reminders pending
+
 automation:
   - id: laundry_done
     alias: Laundry done
     description: >-
-      Detect the end of a wash cycle from the plug's current readings. Remind whoever
-      is home until acknowledged. If nobody is home, notify once and resume on arrival.
+      Remind whoever is home until someone acknowledges or the machine starts
+      again. If nobody is home, notify once and resume on arrival.
     triggers:
       # The plug can keep reporting the last active wattage after current drops to zero.
       - trigger: numeric_state
         entity_id: sensor.washing_machine_current
-        above: 0.1
+        above: 0.05
         for:
           minutes: 1
     actions:
@@ -19,13 +23,34 @@ automation:
             - person: person.iryna
               notify: notify.mobile_app_irynas_iphone
           all_phones: "{{ people | map(attribute='notify') | list }}"
-      # The motor can pause between stages of the wash.
+      # A restart cancels either reminder wait. Only send clears for an outstanding alert.
+      - if:
+          - condition: state
+            entity_id: input_boolean.laundry_reminders_pending
+            state: "on"
+        then: &clear_reminders
+          - repeat:
+              for_each: "{{ all_phones }}"
+              sequence:
+                - action: "{{ repeat.item }}"
+                  continue_on_error: true
+                  data:
+                    message: clear_notification
+                    data:
+                      tag: laundry-done
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.laundry_reminders_pending
+      # Both mid-cycle pauses and active drying can draw just 0.06–0.09 A.
       - wait_for_trigger:
           - trigger: numeric_state
             entity_id: sensor.washing_machine_current
-            below: 0.1
+            below: 0.05
             for:
-              minutes: 10
+              minutes: 1
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.laundry_reminders_pending
       - repeat:
           sequence:
             - variables:
@@ -99,13 +124,5 @@ automation:
           until:
             - condition: template
               value_template: "{{ wait.trigger is not none and wait.trigger.id == 'ack' }}"
-      - repeat:
-          for_each: "{{ all_phones }}"
-          sequence:
-            - action: "{{ repeat.item }}"
-              data:
-                message: clear_notification
-                data:
-                  tag: laundry-done
-    mode: single
-    max_exceeded: silent
+      - sequence: *clear_reminders
+    mode: restart

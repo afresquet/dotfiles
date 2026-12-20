@@ -29,3 +29,31 @@ with tempfile.TemporaryDirectory() as tmp:
     editor.write_text("- id: local\n")
     prepare["retire_editor_copy"](Path(tmp))
     assert editor.read_text() == "- id: local\n"
+
+package = yaml.safe_load(Path("laundry-done.yaml").read_text())
+laundry = package["automation"][0]
+start, = laundry["triggers"]
+_, cancel, wait, pending, reminders, acknowledge = laundry["actions"]
+finish, = wait["wait_for_trigger"]
+assert laundry["mode"] == "restart"
+assert start["trigger"] == finish["trigger"] == "numeric_state"
+assert start["entity_id"] == finish["entity_id"] == "sensor.washing_machine_current"
+assert start["above"] == finish["below"] == 0.05
+assert start["for"] == finish["for"] == {"minutes": 1}
+
+flag = "input_boolean.laundry_reminders_pending"
+assert "laundry_reminders_pending" in package["input_boolean"]
+assert cancel["if"] == [{"condition": "state", "entity_id": flag, "state": "on"}]
+assert pending == {"action": "input_boolean.turn_on", "target": {"entity_id": flag}}
+assert cancel["then"] == acknowledge["sequence"]
+clear, reset = cancel["then"]
+assert reset == {"action": "input_boolean.turn_off", "target": {"entity_id": flag}}
+assert clear["repeat"]["for_each"] == "{{ all_phones }}"
+clear_action, = clear["repeat"]["sequence"]
+assert clear_action["continue_on_error"]
+assert clear_action["data"] == {"message": "clear_notification", "data": {"tag": "laundry-done"}}
+branches = reminders["repeat"]["sequence"][1]
+for branch in ("then", "else"):
+    notify = branches[branch][0]["repeat"]["sequence"][0]
+    assert notify["data"]["data"]["tag"] == clear_action["data"]["data"]["tag"]
+assert branches["else"][1]["timeout"] == {"minutes": 10}
