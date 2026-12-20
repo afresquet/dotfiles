@@ -4,6 +4,12 @@ input_boolean:
   laundry_reminders_pending:
     name: Laundry reminders pending
 
+input_text:
+  laundry_action:
+    name: Laundry acknowledgement
+  laundry_last_reminder:
+    name: Laundry last reminder
+
 # Watts can stay stale, and drying can draw just 0.06 A. Unknown readings
 # interrupt the timer without deciding whether the load has finished.
 template:
@@ -18,7 +24,8 @@ automation:
     alias: Laundry done
     description: >-
       Remind whoever is home until someone acknowledges or the machine starts
-      again. If nobody is home, notify once and resume on arrival.
+      again. If nobody is home, notify once and resume on arrival. From 23:00
+      to 08:00, send only a silent notification for a newly finished load.
     triggers:
       - trigger: state
         entity_id: binary_sensor.laundry_current_active
@@ -34,6 +41,17 @@ automation:
       - trigger: event
         event_type: automation_reloaded
         id: recover
+      - trigger: event
+        event_type: mobile_app_notification_action
+        id: ack
+    # Reject unrelated buttons before restart mode can cancel the current wait.
+    conditions:
+      - >-
+        {{ trigger.id != 'ack' or
+           (is_state('input_boolean.laundry_reminders_pending', 'on')
+            and has_value('input_text.laundry_action')
+            and states('input_text.laundry_action').startswith('LAUNDRY_EMPTIED_')
+            and trigger.event.data.get('action') == states('input_text.laundry_action')) }}
     actions:
       - if: "{{ trigger.id == 'recover' }}"
         then:
@@ -45,6 +63,22 @@ automation:
             - person: person.iryna
               notify: notify.mobile_app_irynas_iphone
           all_phones: "{{ people | map(attribute='notify') | list }}"
+      - if: "{{ trigger.id == 'ack' }}"
+        then:
+          - sequence: &clear_reminders
+              - repeat:
+                  for_each: "{{ all_phones }}"
+                  sequence:
+                    - action: "{{ repeat.item }}"
+                      continue_on_error: true
+                      data:
+                        message: clear_notification
+                        data:
+                          tag: laundry-done
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.laundry_reminders_pending
+          - stop: Laundry acknowledged
       - if:
           - condition: state
             entity_id: binary_sensor.laundry_current_active
@@ -58,19 +92,7 @@ automation:
               - condition: state
                 entity_id: input_boolean.laundry_reminders_pending
                 state: "on"
-            then: &clear_reminders
-              - repeat:
-                  for_each: "{{ all_phones }}"
-                  sequence:
-                    - action: "{{ repeat.item }}"
-                      continue_on_error: true
-                      data:
-                        message: clear_notification
-                        data:
-                          tag: laundry-done
-              - action: input_boolean.turn_off
-                target:
-                  entity_id: input_boolean.laundry_reminders_pending
+            then: *clear_reminders
           - stop: Laundry is running
       - condition: state
         entity_id: binary_sensor.laundry_current_active
@@ -80,6 +102,20 @@ automation:
         value_template: >-
           {{ is_state('input_boolean.laundry_running', 'on')
              or is_state('input_boolean.laundry_reminders_pending', 'on') }}
+      - if: >-
+          {{ not is_state('input_boolean.laundry_reminders_pending', 'on')
+             or not states('input_text.laundry_action').startswith('LAUNDRY_EMPTIED_') }}
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.laundry_action
+            data:
+              value: "{{ 'LAUNDRY_EMPTIED_' ~ context.id }}"
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.laundry_last_reminder
+            data:
+              value: "0"
       - action: input_boolean.turn_on
         target:
           entity_id: input_boolean.laundry_reminders_pending
@@ -87,77 +123,60 @@ automation:
         target:
           entity_id: input_boolean.laundry_running
       - repeat:
+          while: "{{ is_state('input_boolean.laundry_reminders_pending', 'on') }}"
           sequence:
             - variables:
                 home_phones: >-
                   {{ people | selectattr('person', 'is_state', 'home')
                      | map(attribute='notify') | list }}
-            - if:
-                - condition: template
-                  value_template: "{{ home_phones | length == 0 }}"
+                away: "{{ home_phones | length == 0 }}"
+                quiet: "{{ not (8 <= now().hour < 23) }}"
+                last: "{{ states('input_text.laundry_last_reminder') }}"
+                remaining: "{{ [0, (last | float(0) + 600 - as_timestamp(now())) | round(0, 'ceil') | int] | max }}"
+            - if: >-
+                {{ last | string == '0' if quiet else
+                   (away and last != 'away') or
+                   (not away and (remaining == 0 or repeat.index > 1)) }}
               then:
-                # Nobody home: one heads-up to both, then wait for an arrival.
                 - repeat:
-                    for_each: "{{ all_phones }}"
+                    for_each: "{{ all_phones if away else home_phones }}"
                     sequence:
                       - action: "{{ repeat.item }}"
+                        continue_on_error: true
                         data:
-                          title: "\U0001F9FA Laundry done"
-                          message: I'll remind you when you get home
+                          title: "🧺 Laundry done"
+                          message: >-
+                            {{ "I'll remind you when you get home" if away else "Take it out before it gets musty" }}
                           data:
                             tag: laundry-done
-                            push:
-                              sound: default
+                            push: >-
+                              {{ {'interruption-level': 'passive'} if quiet else
+                                 {'interruption-level': 'active' if away else 'time-sensitive',
+                                  'sound': 'default'} }}
                             actions:
-                              - action: LAUNDRY_EMPTIED
+                              - action: "{{ states('input_text.laundry_action') }}"
                                 title: Took it out
-                - wait_for_trigger:
-                    - trigger: event
-                      id: ack
-                      event_type: mobile_app_notification_action
-                      event_data:
-                        action: LAUNDRY_EMPTIED
-                    - trigger: state
-                      id: arrived
-                      entity_id:
-                        - person.alvaro
-                        - person.iryna
-                      to: home
-              else:
-                # Nag only the phones of people at home, every 10 minutes.
-                - repeat:
-                    for_each: "{{ home_phones }}"
-                    sequence:
-                      - action: "{{ repeat.item }}"
-                        data:
-                          title: "\U0001F9FA Laundry done"
-                          message: Take it out before it gets musty
-                          data:
-                            tag: laundry-done
-                            push:
-                              interruption-level: time-sensitive
-                              sound: default
-                            actions:
-                              - action: LAUNDRY_EMPTIED
-                                title: Took it out
-                - wait_for_trigger:
-                    - trigger: event
-                      id: ack
-                      event_type: mobile_app_notification_action
-                      event_data:
-                        action: LAUNDRY_EMPTIED
-                    # Someone arriving gets pinged right away, not at the next cycle.
-                    - trigger: state
-                      id: arrived
-                      entity_id:
-                        - person.alvaro
-                        - person.iryna
-                      to: home
+                - action: input_text.set_value
+                  target:
+                    entity_id: input_text.laundry_last_reminder
+                  data:
+                    value: "{{ 'away' if away else 'night' if quiet else as_timestamp(now()) | int }}"
+            - choose:
+                - conditions: "{{ quiet }}"
+                  sequence:
+                    - if: "{{ not (8 <= now().hour < 23) }}"
+                      then:
+                        - wait_for_trigger:
+                            - trigger: time
+                              at: "08:00:00"
+                - conditions: "{{ away }}"
+                  sequence:
+                    - wait_for_trigger: &arrival
+                        - trigger: state
+                          entity_id: [person.alvaro, person.iryna]
+                          to: home
+              default:
+                - wait_for_trigger: *arrival
                   timeout:
-                    minutes: 10
-                  continue_on_timeout: true
-          until:
-            - condition: template
-              value_template: "{{ wait.trigger is not none and wait.trigger.id == 'ack' }}"
-      - sequence: *clear_reminders
+                    seconds: "{{ remaining if repeat.index == 1 and remaining > 0 else 600 }}"
     mode: restart

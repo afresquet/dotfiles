@@ -1,0 +1,10 @@
+template:
+  - binary_sensor:
+      - name: Household home
+        # A known arrival is enough. An absence requires two known locations.
+        state: >-
+          {% set locations = [states('person.alvaro'), states('person.iryna')] %}
+          {{ true if 'home' in locations else
+             none if 'unknown' in locations or 'unavailable' in locations else false }}
+        delay_off:
+          minutes: 3

@@ -1,65 +1,73 @@
-# The table manages quiet hours through Still Sands. Only adjust presence-dependent behavior here.
+# Still Sands manages quiet hours on the table.
+input_boolean:
+  dune_resume_on_return:
+    name: Dune Weaver paused by presence
+  dune_restore_leds:
+    name: Dune Weaver lights turned off by presence
 
 automation:
   - id: dune_weaver_presence
     alias: "Dune Weaver: rest while nobody is home"
     mode: queued
     triggers:
-      # not_from skips the unknown → home restore on HA restart.
       - trigger: state
-        id: arrived
-        entity_id:
-          - person.alvaro
-          - person.iryna
-        to: home
-        not_from:
-          - unknown
-          - unavailable
+        entity_id: binary_sensor.household_home
+        to: ["on", "off"]
+      - trigger: homeassistant
+        event: start
+      # Playlists can start another pattern while the house is empty.
       - trigger: state
-        id: left
-        entity_id:
-          - person.alvaro
-          - person.iryna
-        from: home
-      # A playlist starts its next pattern on its own, so pause that too.
-      - trigger: state
-        id: started
         entity_id: sensor.duneweaverpro_state
         to: Run
+      - trigger: state
+        entity_id:
+          - sensor.duneweaverpro_state
+          - light.duneweaverpro_leds
+        from: [unknown, unavailable]
+        to: null
     actions:
-      - variables:
-          nobody_home: >-
-            {{ not (is_state('person.alvaro', 'home') or is_state('person.iryna', 'home')) }}
       - choose:
-          - conditions:
-              - condition: trigger
-                id: arrived
+          - conditions: "{{ is_state('binary_sensor.household_home', 'off') }}"
             sequence:
-              - if:
-                  - condition: state
-                    entity_id: sensor.duneweaverpro_state
-                    state: Hold
-                then:
-                  - action: button.press
-                    target:
-                      entity_id: button.duneweaverpro_resume
-              # During Still Sands the table keeps its LEDs off regardless.
-              - action: light.turn_on
-                target:
-                  entity_id: light.duneweaverpro_leds
-          - conditions:
-              - condition: trigger
-                id: [left, started]
-              - "{{ nobody_home }}"
-            sequence:
-              - if:
-                  - condition: state
-                    entity_id: sensor.duneweaverpro_state
-                    state: Run
+              - if: "{{ is_state('sensor.duneweaverpro_state', 'Run') }}"
                 then:
                   - action: button.press
                     target:
                       entity_id: button.duneweaverpro_pause
-              - action: light.turn_off
-                target:
-                  entity_id: light.duneweaverpro_leds
+                  - action: input_boolean.turn_on
+                    target:
+                      entity_id: input_boolean.dune_resume_on_return
+              - if: "{{ is_state('light.duneweaverpro_leds', 'on') }}"
+                then:
+                  - action: light.turn_off
+                    target:
+                      entity_id: light.duneweaverpro_leds
+                  - action: input_boolean.turn_on
+                    target:
+                      entity_id: input_boolean.dune_restore_leds
+          - conditions: "{{ is_state('binary_sensor.household_home', 'on') }}"
+            sequence:
+              - if: >-
+                  {{ is_state('input_boolean.dune_resume_on_return', 'on')
+                     and has_value('sensor.duneweaverpro_state') }}
+                then:
+                  - if: "{{ states('sensor.duneweaverpro_state') in ['Hold', 'Hold:0'] }}"
+                    then:
+                      - action: button.press
+                        target:
+                          entity_id: button.duneweaverpro_resume
+                  - action: input_boolean.turn_off
+                    target:
+                      entity_id: input_boolean.dune_resume_on_return
+              - if: >-
+                  {{ is_state('input_boolean.dune_restore_leds', 'on')
+                     and has_value('light.duneweaverpro_leds') }}
+                then:
+                  - if: "{{ is_state('light.duneweaverpro_leds', 'off') }}"
+                    then:
+                      - action: light.turn_on
+                        target:
+                          entity_id: light.duneweaverpro_leds
+                  - action: input_boolean.turn_off
+                    target:
+                      entity_id: input_boolean.dune_restore_leds

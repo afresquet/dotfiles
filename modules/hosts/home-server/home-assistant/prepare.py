@@ -42,6 +42,41 @@ def retire_editor_copy(data):
 OVERVIEW = "{% from 'energy.jinja' import overview %}{{ overview() }}"
 
 
+def save_dashboard(doc, dashboard, backup):
+    storage = dashboard.parent
+    # Keep the original inode as a backup and a marker so later UI edits stick.
+    with tempfile.NamedTemporaryFile(dir=storage, mode="w", delete=False) as f:
+        tmp = Path(f.name)
+        try:
+            json.dump(doc, f, ensure_ascii=False, indent=2)
+            f.flush()
+            backup.hardlink_to(dashboard)
+            tmp.replace(dashboard)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+def fix_resume_visibility(data):
+    storage = data / ".storage"
+    dashboard = storage / "lovelace.dashboard_house"
+    backup = storage / "lovelace.dashboard_house.before_resume"
+    if storage.is_symlink() or dashboard.is_symlink() or not dashboard.is_file() or backup.exists():
+        return
+    doc = json.loads(dashboard.read_text())
+    if doc.get("key") != dashboard.name or doc.get("version") != 1:
+        return
+    for view in doc["data"]["config"]["views"]:
+        for section in view.get("sections", []):
+            for card in section.get("cards", []):
+                if card.get("entity") != "button.duneweaverpro_resume":
+                    continue
+                for rule in card.get("visibility", []):
+                    if rule == {"condition": "state", "entity": "sensor.duneweaverpro_state", "state": "Hold"}:
+                        rule["state"] = ["Hold", "Hold:0"]
+                        save_dashboard(doc, dashboard, backup)
+                        return
+
+
 def add_energy_summary(data, recovery):
     storage = data / ".storage"
     dashboard = storage / "lovelace.dashboard_house"
@@ -69,22 +104,17 @@ def add_energy_summary(data, recovery):
         if OVERVIEW in content:
             card["content"] = content.replace(OVERVIEW, "").rstrip() + "\n"
         cards[:0] = tiles
-        # Keep the original inode as a backup and a marker so deleting the summary sticks.
-        with tempfile.NamedTemporaryFile(dir=storage, mode="w", delete=False) as f:
-            tmp = Path(f.name)
-            try:
-                json.dump(doc, f, ensure_ascii=False, indent=2)
-                f.flush()
-                backup.hardlink_to(dashboard)
-                tmp.replace(dashboard)
-            finally:
-                tmp.unlink(missing_ok=True)
+        save_dashboard(doc, dashboard, backup)
         return
 
 
 if __name__ == "__main__":
     data, allowlist, recovery = map(Path, sys.argv[1:])
     retire_editor_copy(data)
+    try:
+        fix_resume_visibility(data)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        print("Could not update Dune Weaver resume visibility", file=sys.stderr)
     try:
         add_energy_summary(data, recovery)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):

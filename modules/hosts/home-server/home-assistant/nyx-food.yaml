@@ -1,21 +1,33 @@
+timer:
+  nyx_clean_snooze:
+    duration: "00:30:00"
+    restore: true
+
 automation:
   - id: nyx_food_clean
     alias: "Nyx food: clean pet area"
-    # Every trigger restarts the run: a vibration restarts the countdown, and
-    # a skip cancels it.
-    mode: restart
+    mode: single
+    max_exceeded: silent
     triggers:
-      # The raw action fires on every vibration. The binary_sensor would miss
-      # vibrations while it's already on.
-      - trigger: mqtt
+      - &vibration
+        trigger: mqtt
         id: vibration
         topic: zigbee2mqtt/Nyx Food/action
         payload: vibration
-      - trigger: event
-        id: skip
-        event_type: mobile_app_notification_action
-        event_data:
-          action: NYX_SKIP_CLEAN
+    conditions:
+      - &ready
+        condition: template
+        value_template: >-
+          {% set start = states('time.l50_pro_ultra_dnd_start') %}
+          {% set end = states('time.l50_pro_ultra_dnd_end') %}
+          {% set clock = now().strftime('%H:%M:%S') %}
+          {% set quiet = start <= clock < end if start < end else clock >= start or clock < end %}
+          {{ is_state('vacuum.l50_pro_ultra', 'docked')
+             and is_state('timer.nyx_clean_snooze', 'idle')
+             and (is_state('switch.l50_pro_ultra_dnd', 'off')
+                  or (is_state('switch.l50_pro_ultra_dnd', 'on')
+                      and has_value('time.l50_pro_ultra_dnd_start')
+                      and has_value('time.l50_pro_ultra_dnd_end') and not quiet)) }}
     variables:
       people:
         - person: person.alvaro
@@ -23,52 +35,95 @@ automation:
         - person: person.iryna
           notify: notify.mobile_app_irynas_iphone
     actions:
-      - if:
-          - condition: trigger
-            id: skip
-        then:
-          # Clear it everywhere: someone may have left since it was sent.
-          - repeat:
-              for_each: "{{ people | map(attribute='notify') | list }}"
-              sequence:
-                - action: "{{ repeat.item }}"
-                  data:
-                    message: clear_notification
+      - variables:
+          outcome: vibration
+      - repeat:
+          sequence:
+            # Wait for two uninterrupted minutes so the vacuum stays away from Nyx.
+            - repeat:
+                sequence:
+                  - wait_for_trigger:
+                      - *vibration
+                      - &busy
+                        trigger: state
+                        entity_id: vacuum.l50_pro_ultra
+                        from: docked
+                        id: busy
+                    timeout: "00:02:00"
+                  - variables:
+                      outcome: "{{ wait.trigger.id if wait.trigger is not none else 'quiet' }}"
+                  - if: "{{ outcome == 'busy' }}"
+                    then:
+                      - stop: Vacuum left the dock
+                until: "{{ outcome == 'quiet' }}"
+            - if:
+                - condition: not
+                  conditions:
+                    - *ready
+              then:
+                - stop: Cleaning no longer appropriate
+            - variables:
+                recipients: >-
+                  {{ people | selectattr('person', 'is_state', 'home')
+                     | map(attribute='notify') | list }}
+                skip: "{{ 'NYX_SKIP_' ~ context.id ~ '_' ~ repeat.index }}"
+                snooze: "{{ 'NYX_SNOOZE_' ~ context.id ~ '_' ~ repeat.index }}"
+            - repeat:
+                for_each: "{{ recipients }}"
+                sequence:
+                  - action: "{{ repeat.item }}"
+                    continue_on_error: true
                     data:
-                      tag: nyx-clean
-          - stop: Skipped
-      - delay:
-          minutes: 2
-      # Don't hijack a clean that's already running.
-      - condition: state
-        entity_id: vacuum.l50_pro_ultra
-        state: docked
+                      title: "🐶 Nyx ate"
+                      message: Cleaning the pet area in 3 minutes
+                      data:
+                        tag: nyx-clean
+                        push:
+                          interruption-level: time-sensitive
+                          sound: default
+                        actions:
+                          - action: "{{ skip }}"
+                            title: Skip cleaning
+                          - action: "{{ snooze }}"
+                            title: Snooze for 30 minutes
+            - wait_for_trigger:
+                - *vibration
+                - *busy
+                - trigger: event
+                  id: skip
+                  event_type: mobile_app_notification_action
+                  event_data:
+                    action: "{{ skip }}"
+                - trigger: event
+                  id: snooze
+                  event_type: mobile_app_notification_action
+                  event_data:
+                    action: "{{ snooze }}"
+              timeout: "00:03:00"
+            - variables:
+                outcome: "{{ wait.trigger.id if wait.trigger is not none else 'clean' }}"
+            - repeat: &clear
+                for_each: [notify.mobile_app_alvaros_iphone, notify.mobile_app_irynas_iphone]
+                sequence:
+                  - action: "{{ repeat.item }}"
+                    continue_on_error: true
+                    data:
+                      message: clear_notification
+                      data:
+                        tag: nyx-clean
+            - if: "{{ outcome == 'snooze' }}"
+              then:
+                - action: timer.start
+                  target:
+                    entity_id: timer.nyx_clean_snooze
+          until: "{{ outcome != 'vibration' }}"
+      - condition: template
+        value_template: "{{ outcome == 'clean' }}"
+      - *ready
       - variables:
           home_phones: >-
             {{ people | selectattr('person', 'is_state', 'home')
                | map(attribute='notify') | list }}
-      - repeat:
-          for_each: "{{ home_phones }}"
-          sequence:
-            - action: "{{ repeat.item }}"
-              data:
-                title: "\U0001F436 Nyx ate"
-                message: Cleaning the pet area in 3 minutes
-                data:
-                  tag: nyx-clean
-                  # Gets through Focus modes, like the laundry reminders.
-                  push:
-                    interruption-level: time-sensitive
-                    # iOS default chime. Without a sound key the app delivers silently.
-                    sound: default
-                  actions:
-                    - action: NYX_SKIP_CLEAN
-                      title: Skip cleaning
-      - delay:
-          minutes: 3
-      - condition: state
-        entity_id: vacuum.l50_pro_ultra
-        state: docked
       # Dreame accepts stale shortcut IDs even when the shortcut is gone.
       - action: button.press
         target:
@@ -84,12 +139,10 @@ automation:
                | selectattr('name', 'eq', 'Pet area cleaning') | map(attribute='id') | list }}
           result: >-
             {{ 'Could not identify the Pet area cleaning shortcut in Dreame.'
-               if shortcut_ids | count != 1 else 'Skipped cleaning because the vacuum left the dock.' }}
+               if shortcut_ids | count != 1 else 'Skipped cleaning because the vacuum is no longer available or quiet hours started.' }}
       - if:
           - "{{ shortcut_ids | count == 1 }}"
-          - condition: state
-            entity_id: vacuum.l50_pro_ultra
-            state: docked
+          - *ready
         then:
           - action: dreame_vacuum.vacuum_start_shortcut
             target:
@@ -98,23 +151,54 @@ automation:
               shortcut_id: "{{ shortcut_ids[0] }}"
             continue_on_error: true
           # Dreame reports "cleaning" before the robot accepts the command.
-          # The vacuum-wide running flag can stay false throughout a shortcut.
+          # Some firmware reports zone cleaning without updating the shortcut flag.
           - wait_template: >-
-              {% set shortcuts = state_attr('vacuum.l50_pro_ultra', 'shortcuts') or {} %}
               {{ is_state('sensor.l50_pro_ultra_task_status', 'zone_cleaning')
-                 and shortcuts.get(shortcut_ids[0] | string, {}).get('running', false) }}
+                 and is_state('vacuum.l50_pro_ultra', 'cleaning') }}
             timeout: "00:02:00"
           - variables:
               result: >-
                 {{ 'Cleaning the pet area' if wait.completed
                    else 'Could not confirm the vacuum started. Check Dreame.' }}
-      # Replace the heads-up (same tag) so there's a record of what happened.
+      # Keep a record of the outcome without leaving actionable buttons.
       - repeat:
           for_each: "{{ home_phones }}"
           sequence:
             - action: "{{ repeat.item }}"
+              continue_on_error: true
               data:
                 title: "\U0001F436 Nyx ate"
                 message: "{{ result }}"
                 data:
                   tag: nyx-clean
+
+  - id: nyx_clean_interrupted
+    alias: "Nyx food: respect interrupted cleaning"
+    triggers:
+      - trigger: state
+        entity_id: vacuum.l50_pro_ultra
+        from: cleaning
+        to: paused
+        id: interrupted
+      - trigger: event
+        event_type: call_service
+        event_data:
+          domain: vacuum
+        id: command
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: automation_reloaded
+    actions:
+      - if: >-
+          {{ trigger.id == 'interrupted' or (trigger.id == 'command'
+             and trigger.event.data.service in ['stop', 'pause', 'return_to_base']
+             and 'vacuum.l50_pro_ultra' in (trigger.event.data.service_data.get('entity_id') or [])) }}
+        then:
+          - action: timer.start
+            target:
+              entity_id: timer.nyx_clean_snooze
+        else:
+          - condition: template
+            value_template: "{{ trigger.id != 'command' }}"
+          - repeat: *clear

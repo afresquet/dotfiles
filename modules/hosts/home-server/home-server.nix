@@ -58,6 +58,7 @@ in
             homekit = ./home-assistant/homekit.yaml;
             laundry_done = ./home-assistant/laundry-done.yaml;
             nyx_food = ./home-assistant/nyx-food.yaml;
+            presence = ./home-assistant/presence.yaml;
             samsung_tv = ./home-assistant/samsung-tv.yaml;
             wake_desktop = ./home-assistant/wake-desktop.yaml;
           };

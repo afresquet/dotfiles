@@ -9,12 +9,10 @@ automation:
       - trigger: samsungtv.turn_on
         entity_id: media_player.tv_living_room
     conditions:
-      # KEY_POWER is a toggle; never send it if the TV is already on.
-      - condition: not
-        conditions:
-          - condition: state
-            entity_id: media_player.tv_living_room
-            state: "on"
+      # KEY_POWER toggles, so an unavailable TV must be left alone.
+      - condition: state
+        entity_id: media_player.tv_living_room
+        state: "off"
     actions:
       - action: remote.send_command
         target:

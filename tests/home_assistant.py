@@ -1,3 +1,5 @@
+from ast import literal_eval
+from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
@@ -34,8 +36,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
 package = yaml.safe_load(Path("laundry-done.yaml").read_text())
 laundry = package["automation"][0]
-change, startup, reload_event = laundry["triggers"]
-recover, people, active, idle, eligible, pending, finished, reminders, acknowledge = laundry["actions"]
+change, startup, reload_event, ack = laundry["triggers"]
+recover, people, acknowledge, active, idle, eligible, new_load, pending, finished, reminders = laundry["actions"]
 assert laundry["mode"] == "restart"
 sensor, = package["template"][0]["binary_sensor"]
 assert change["entity_id"] == "binary_sensor." + sensor["name"].lower().replace(" ", "_")
@@ -85,18 +87,202 @@ assert not should_remind("off", "off")
 assert not should_remind("unavailable", "unknown")
 assert cancel["if"] == [{"condition": "state", "entity_id": flag, "state": "on"}]
 assert pending == {"action": "input_boolean.turn_on", "target": {"entity_id": flag}}
-assert cancel["then"] == acknowledge["sequence"]
+assert acknowledge["if"] == "{{ trigger.id == 'ack' }}"
+assert cancel["then"] == acknowledge["then"][0]["sequence"]
 clear, reset = cancel["then"]
 assert reset == {"action": "input_boolean.turn_off", "target": {"entity_id": flag}}
 assert clear["repeat"]["for_each"] == "{{ all_phones }}"
 clear_action, = clear["repeat"]["sequence"]
 assert clear_action["continue_on_error"]
 assert clear_action["data"] == {"message": "clear_notification", "data": {"tag": "laundry-done"}}
-branches = reminders["repeat"]["sequence"][1]
-for branch in ("then", "else"):
-    notify = branches[branch][0]["repeat"]["sequence"][0]
-    assert notify["data"]["data"]["tag"] == clear_action["data"]["data"]["tag"]
-assert branches["else"][1]["timeout"] == {"minutes": 10}
+assert ack == {"trigger": "event", "event_type": "mobile_app_notification_action", "id": "ack"}
+assert "initial" not in package["input_text"]["laundry_action"]
+assert "initial" not in package["input_text"]["laundry_last_reminder"]
+timing, send, wait = reminders["repeat"]["sequence"]
+notify = send["then"][0]["repeat"]["sequence"][0]
+assert notify["continue_on_error"] and notify["data"]["data"]["tag"] == clear_action["data"]["data"]["tag"]
+assert notify["data"]["data"]["actions"][0]["action"] == "{{ states('input_text.laundry_action') }}"
+night, absent = wait["choose"]
+assert night["conditions"] == "{{ quiet }}" and absent["conditions"] == "{{ away }}"
+assert night["sequence"][0]["then"] == [{"wait_for_trigger": [{"trigger": "time", "at": "08:00:00"}]}]
+assert absent["sequence"][0]["wait_for_trigger"] == wait["default"][0]["wait_for_trigger"]
+assert "timeout" not in absent["sequence"][0]
+
+
+def render_template(template, **variables):
+    return env.from_string(template).render(**variables).strip()
+
+
+def check(template, **variables):
+    result = render_template(template, **variables)
+    assert result in ("True", "False"), result
+    return result == "True"
+
+
+def entities(states):
+    return dict(states=states.__getitem__, is_state=lambda key, value: states[key] == value,
+                has_value=lambda key: states[key] not in ("unknown", "unavailable"))
+
+
+token = render_template(new_load["then"][0]["data"]["value"], context={"id": "current"})
+assert token == "LAUNDRY_EMPTIED_current"
+for action, accepted in [(token, True), ("LAUNDRY_EMPTIED_old", False), ("NYX_SKIP", False)]:
+    trigger = {"id": "ack", "event": {"data": {"action": action}}}
+    assert check(laundry["conditions"][0], trigger=trigger,
+                 **entities({flag: "on", "input_text.laundry_action": token})) == accepted
+assert check(laundry["conditions"][0], trigger={"id": "recover"})
+for last, away, expected, delay in [("0", False, True, 600), ("900", False, False, 500),
+                                    ("away", True, False, 600), ("away", False, True, 600)]:
+    remaining = int(render_template(timing["variables"]["remaining"], last=last, now=lambda: 1000, as_timestamp=int))
+    args = dict(last=last, away=away, quiet=False, remaining=remaining, repeat={"index": 1})
+    assert check(send["if"], **args) == expected
+    assert int(render_template(wait["default"][0]["timeout"]["seconds"], **args)) == delay
+
+for hour, minute, quiet in [(22, 59, False), (23, 0, True), (0, 0, True), (7, 59, True), (8, 0, False)]:
+    clock = lambda: datetime(2026, 12, 24, hour, minute)
+    assert check(timing["variables"]["quiet"], now=clock) == quiet
+    assert check(night["sequence"][0]["if"], now=clock) == quiet
+    for away in (True, False):
+        push = literal_eval(render_template(notify["data"]["data"]["push"], quiet=quiet, away=away))
+        if quiet:
+            assert push == {"interruption-level": "passive"}
+        else:
+            assert push == {"interruption-level": "active" if away else "time-sensitive", "sound": "default"}
+        assert check(send["if"], quiet=quiet, away=away, last=0, remaining=0, repeat={"index": 1})
+
+for away in (True, False):
+    marker = render_template(send["then"][1]["data"]["value"], quiet=True, away=away)
+    assert marker == ("away" if away else "night")
+    for last in (marker, "away", "night", "1766609999"):
+        for index in (1, 2):
+            assert not check(send["if"], quiet=True, away=away, last=last, remaining=0, repeat={"index": index})
+    assert check(send["if"], quiet=False, away=False, last=marker, remaining=0, repeat={"index": 1})
+
+
+def load_package(name):
+    return yaml.safe_load(Path(name + ".yaml").read_text())
+
+
+household, = load_package("presence")["template"][0]["binary_sensor"]
+assert household["delay_off"] == {"minutes": 3}
+for first, second, result in [("home", "home", "True"), ("not_home", "home", "True"),
+                              ("home", "unavailable", "True"), ("unknown", "not_home", "None"),
+                              ("not_home", "unavailable", "None"), ("work", "not_home", "False")]:
+    assert render_template(household["state"], states={"person.alvaro": first, "person.iryna": second}.get) == result
+
+table = load_package("dune-weaver")
+assert all("initial" not in helper for helper in table["input_boolean"].values())
+leave, arrive = table["automation"][0]["actions"][0]["choose"]
+for presence in ("on", "off", "unknown", "unavailable"):
+    ctx = entities({"binary_sensor.household_home": presence})
+    assert check(leave["conditions"], **ctx) == (presence == "off")
+    assert check(arrive["conditions"], **ctx) == (presence == "on")
+for index, (entity, active_state, resting) in enumerate([
+    ("sensor.duneweaverpro_state", "Run", ["Hold:0", "Hold"]),
+    ("light.duneweaverpro_leds", "on", ["off"]),
+]):
+    stop = leave["sequence"][index]
+    restore = arrive["sequence"][index]
+    helper = stop["then"][1]["target"]["entity_id"]
+    assert restore["then"][1] == {"action": "input_boolean.turn_off", "target": {"entity_id": helper}}
+    for state in [active_state, *resting, "unavailable"]:
+        for owned in ("on", "off"):
+            ctx = entities({entity: state, helper: owned})
+            assert check(stop["if"], **ctx) == (state == active_state)
+            assert check(restore["if"], **ctx) == (owned == "on" and state != "unavailable")
+            assert check(restore["then"][0]["if"], **ctx) == (state in resting)
+
+tree = load_package("christmas-tree")["automation"][0]
+schedule, clear_manual, choices = tree["actions"]
+cutoff, manual, leave_alone, timer_reset, automatic = choices["choose"]
+assert cutoff["sequence"][-1]["action"] == "light.turn_off"
+assert {"trigger": "time", "at": "23:00:00", "id": "bedtime"} in tree["triggers"]
+
+
+def tree_policy(hour, event, occupancy="on", previous="on", manual_date=""):
+    context = entities({"binary_sensor.household_home": occupancy, "light.christmas_tree": "off",
+                        "input_text.christmas_tree_manual_off": manual_date})
+    context.update(now=lambda: datetime(2026, 12, 24, hour), trigger={"id": event, "from_state": {"state": previous}})
+    context.update({key: check(value, **context) for key, value in schedule["variables"].items()})
+    if check(cutoff["conditions"], **context):
+        return "off"
+    if check(manual["conditions"], **context):
+        return "remember"
+    if check(leave_alone["conditions"], **context):
+        return "leave alone"
+    return "daytime" if check(automatic["conditions"][0], **context) else "leave alone"
+
+
+assert tree_policy(23, "bedtime") == "off"
+assert tree_policy(23, "switched_on") == "leave alone"
+assert tree_policy(0, "presence") == "leave alone"
+assert tree_policy(1, "switched_off") == "leave alone"
+assert tree_policy(2, "presence", "off") == "off"
+assert tree_policy(3, "switched_on", "off") == "off"
+assert tree_policy(5, "timer") == "off"
+assert tree_policy(8, "switched_on") == "leave alone"
+assert tree_policy(9, "morning") == "daytime"
+assert tree_policy(22, "timer") == "daytime"
+assert tree_policy(15, "presence", "off") == "off"
+assert tree_policy(15, "presence", "unknown") == "leave alone"
+assert tree_policy(15, "switched_off") == "remember"
+assert tree_policy(15, "switched_off", previous="unavailable") == "daytime"
+assert tree_policy(15, "start", manual_date="2026-12-24") == "leave alone"
+assert tree_policy(15, "start", manual_date="2026-12-23") == "daytime"
+
+tv = load_package("samsung-tv")["automation"][0]
+assert tv["conditions"] == [{"condition": "state", "entity_id": "media_player.tv_living_room", "state": "off"}]
+nyx = load_package("nyx-food")
+assert nyx["timer"]["nyx_clean_snooze"] == {"duration": "00:30:00", "restore": True}
+food, interruption = nyx["automation"]
+assert [t["id"] for t in food["triggers"]] == ["vibration"]
+ready, = food["conditions"]
+for hour, allowed in [(7, False), (8, True), (21, True), (22, False), (0, False)]:
+    settings = {"vacuum.l50_pro_ultra": "docked", "timer.nyx_clean_snooze": "idle",
+                "switch.l50_pro_ultra_dnd": "on", "time.l50_pro_ultra_dnd_start": "22:00:00",
+                "time.l50_pro_ultra_dnd_end": "08:00:00"}
+    def can_clean():
+        return check(ready["value_template"], now=lambda: datetime(2026, 12, 24, hour), **entities(settings))
+    assert can_clean() == allowed
+    settings["time.l50_pro_ultra_dnd_end"] = "unavailable"
+    assert not can_clean()
+    settings["switch.l50_pro_ultra_dnd"] = "off"
+    assert can_clean()
+    settings["timer.nyx_clean_snooze"] = "active"
+    assert not can_clean()
+    settings.update({"timer.nyx_clean_snooze": "idle", "vacuum.l50_pro_ultra": "paused"})
+    assert not can_clean()
+loop = food["actions"][1]["repeat"]
+quiet, guard_dnd, buttons, prompt, response, outcome, dismiss, snooze = loop["sequence"]
+assert quiet["repeat"]["sequence"][0]["timeout"] == "00:02:00"
+assert response["timeout"] == "00:03:00"
+assert dismiss["repeat"]["sequence"][0]["data"]["message"] == "clear_notification"
+assert snooze["then"][0]["action"] == "timer.start"
+for service, entity, suppressed in [("stop", "vacuum.l50_pro_ultra", True),
+                                    ("return_to_base", "vacuum.l50_pro_ultra", True),
+                                    ("start", "vacuum.l50_pro_ultra", False), ("stop", "vacuum.other", False)]:
+    data = {"service": service, "service_data": {"entity_id": [entity]}}
+    assert check(interruption["actions"][0]["if"], trigger={"id": "command", "event": {"data": data}}) == suppressed
+assert check(interruption["actions"][0]["if"], trigger={"id": "interrupted"})
+assert guard_dnd["if"][0]["conditions"] == [ready]
+assert food["actions"][3] == ready
+confirmation = food["actions"][-2]["then"][1]["wait_template"]
+for task, state, expected in [("zone_cleaning", "cleaning", True), ("cleaning", "cleaning", False),
+                              ("zone_cleaning", "docked", False)]:
+    assert check(confirmation, **entities({"sensor.l50_pro_ultra_task_status": task,
+                                           "vacuum.l50_pro_ultra": state})) == expected
+assert food["actions"][-2]["if"][-1] == ready
+for event in ["vibration", "skip", "snooze", "busy", "clean"]:
+    trigger = None if event == "clean" else {"id": event}
+    result = render_template(outcome["variables"]["outcome"], wait={"trigger": trigger})
+    assert check(snooze["if"], outcome=result) == (event == "snooze")
+    assert check(loop["until"], outcome=result) == (event != "vibration")
+    assert check(food["actions"][2]["value_template"], outcome=result) == (event == "clean")
+for button, event in zip(prompt["repeat"]["sequence"][0]["data"]["data"]["actions"], response["wait_for_trigger"][2:], strict=True):
+    assert button["action"] == event["event_data"]["action"]
+    template = buttons["variables"][event["id"]]
+    assert render_template(template, context={"id": "a"}, repeat={"index": 1}) != render_template(
+        template, context={"id": "a"}, repeat={"index": 2})
 
 source = Path("dashboard.yaml").read_text()
 views = yaml.safe_load(source)["views"]
@@ -105,6 +291,25 @@ paths = {"/dashboard-house/" + v["path"] for v in views}
 assert set(re.findall(r"navigation_path: (.+)", source)) <= paths | {"/dashboard-energy-costs/electricity"}
 assert "switch.living_room" not in source and "switch.washing_machine" not in source
 cards = [c for v in views for s in v["sections"] for c in s["cards"]]
+resume, = [c for c in cards if c.get("entity") == "button.duneweaverpro_resume"]
+assert resume["visibility"][0]["state"] == ["Hold", "Hold:0"]
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / ".storage/lovelace.dashboard_house"
+    path.parent.mkdir()
+    original_card = dict(resume, name="Custom name", visibility=[dict(resume["visibility"][0], state="Hold")])
+    original = {"version": 1, "key": path.name, "data": {"config": {"views": [
+        {"sections": [{"cards": [original_card, {"type": "clock"}]}]},
+    ]}}}
+    path.write_text(json.dumps(original))
+    prepare["fix_resume_visibility"](Path(tmp))
+    assert json.loads(path.with_name(path.name + ".before_resume").read_text()) == original
+    updated = json.loads(path.read_text())
+    assert updated["data"]["config"]["views"][0]["sections"][0]["cards"] == [
+        dict(resume, name="Custom name"), {"type": "clock"}]
+    path.write_text(json.dumps(original))
+    prepare["fix_resume_visibility"](Path(tmp))
+    assert json.loads(path.read_text()) == original
+
 controls = [c for c in cards if any(f["type"] == "vacuum-commands" for f in c.get("features", []))]
 assert len(controls) == 1
 assert controls[0]["visibility"] == [

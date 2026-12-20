@@ -1,6 +1,7 @@
-input_boolean:
+input_text:
   christmas_tree_manual_off:
     name: Christmas tree manually switched off
+    max: 10
 
 automation:
   - id: christmas_tree
@@ -13,13 +14,12 @@ automation:
         id: morning
       - trigger: time
         at: "23:00:00"
+        id: bedtime
       - trigger: homeassistant
         event: start
       - trigger: state
-        entity_id:
-          - person.alvaro
-          - person.iryna
-        to: null
+        entity_id: binary_sensor.household_home
+        to: ["on", "off"]
       - trigger: state
         entity_id: light.christmas_tree
         to: "off"
@@ -37,18 +37,21 @@ automation:
         id: timer
     actions:
       - variables:
-          allowed: >-
-            {{ 9 <= now().hour < 23 and
-               (is_state('person.alvaro', 'home') or is_state('person.iryna', 'home')) }}
-      - if:
-          - condition: trigger
-            id: [morning, switched_on]
+          home: "{{ is_state('binary_sensor.household_home', 'on') }}"
+          away: "{{ is_state('binary_sensor.household_home', 'off') }}"
+          daytime: "{{ 9 <= now().hour < 23 }}"
+      - if: >-
+          {{ trigger.id == 'switched_on' and trigger.from_state is not none
+             and trigger.from_state.state == 'off' }}
         then:
-          - action: input_boolean.turn_off
+          - action: input_text.set_value
             target:
-              entity_id: input_boolean.christmas_tree_manual_off
+              entity_id: input_text.christmas_tree_manual_off
+            data:
+              value: ""
       - choose:
-          - conditions: "{{ not allowed }}"
+          - conditions: >-
+              {{ away or trigger.id == 'bedtime' or (not daytime and trigger.id == 'timer') }}
             sequence:
               - condition: state
                 entity_id: light.christmas_tree
@@ -56,18 +59,19 @@ automation:
               - action: light.turn_off
                 target:
                   entity_id: light.christmas_tree
-          - conditions:
-              - condition: trigger
-                id: switched_off
-              # Restoring an off plug after a reconnect isn't a manual shutoff.
-              - "{{ trigger.from_state is not none and trigger.from_state.state == 'on' }}"
-              - condition: state
-                entity_id: light.christmas_tree
-                state: "off"
+          # Date the override so a missed 09:00 trigger cannot carry it into tomorrow.
+          - conditions: >-
+              {{ daytime and trigger.id == 'switched_off' and trigger.from_state is not none
+                 and trigger.from_state.state == 'on' and is_state('light.christmas_tree', 'off') }}
             sequence:
-              - action: input_boolean.turn_on
+              - action: input_text.set_value
                 target:
-                  entity_id: input_boolean.christmas_tree_manual_off
+                  entity_id: input_text.christmas_tree_manual_off
+                data:
+                  value: "{{ now().date() | string }}"
+          - conditions: "{{ not home or not daytime }}"
+            sequence:
+              - stop: Leave manual lighting alone
           - conditions:
               - condition: trigger
                 id: timer
@@ -89,14 +93,12 @@ automation:
               - condition: template
                 value_template: >-
                   {{ 9 <= now().hour < 23 and
-                     (is_state('person.alvaro', 'home') or is_state('person.iryna', 'home')) }}
+                     (is_state('binary_sensor.household_home', 'on')) }}
               - action: light.turn_on
                 target:
                   entity_id: light.christmas_tree
           - conditions:
-              - condition: state
-                entity_id: input_boolean.christmas_tree_manual_off
-                state: "off"
+              - "{{ states('input_text.christmas_tree_manual_off') != now().date() | string }}"
               - condition: state
                 entity_id: light.christmas_tree
                 state: "off"

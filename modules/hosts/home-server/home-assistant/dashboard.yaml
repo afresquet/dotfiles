@@ -315,7 +315,7 @@ views:
             visibility:
               - condition: state
                 entity: sensor.duneweaverpro_state
-                state: Hold
+                state: [Hold, "Hold:0"]
           - type: tile
             entity: button.duneweaverpro_skip_pattern
             name: Skip pattern
