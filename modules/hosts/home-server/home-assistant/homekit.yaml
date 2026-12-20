@@ -1,0 +1,7 @@
+homekit:
+  - name: HASS Bridge Alvaro
+    port: 21064
+    filter: !include /config/homekit-filter.json
+  - name: HASS Bridge Iryna
+    port: 21065
+    filter: !include /config/homekit-filter.json

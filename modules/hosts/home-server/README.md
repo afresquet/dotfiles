@@ -108,6 +108,24 @@ URL: `https://home-assistant.home.afresquet.com/`
 
    (HA is the container-based service in this stack; everything else is native.)
 
+### HomeKit
+
+Both HomeKit bridges use `home-assistant/homekit-entities.json`. To get a
+stable fingerprint without publishing a device address, substitute the
+entity ID below and add the resulting string to the JSON list. Apply the
+NixOS configuration after changing the list. After a Zigbee rename restart
+the container service so it resolves the new entity ID.
+
+```nu
+open --raw /var/lib/home-assistant/.storage/core.entity_registry | from json | get data.entities | where entity_id == switch.christmas_tree | each { |e| [$e.platform ($e.entity_id | split row '.' | first) $e.unique_id] | str join '.' | hash sha256 }
+```
+
+HA will not adopt existing UI bridges on the same ports. Back up HA and
+record Apple Home assignments first. Migrate one bridge at a time by
+removing the old bridge from Apple Home and its UI entry from HA, restarting
+HA and pairing the YAML bridge. Verify accessories before repeating for
+the other home. Alvaro uses 21064 and Iryna uses 21065.
+
 ## 6. qBittorrent
 
 URL: `https://torrent.home.afresquet.com/`

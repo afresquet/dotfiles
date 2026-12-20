@@ -15,6 +15,7 @@ in
         {
           config,
           lib,
+          pkgs,
           ...
         }:
         {
@@ -53,6 +54,7 @@ in
           home-assistant-container.packages = {
             christmas_tree = ./home-assistant/christmas-tree.yaml;
             dune_weaver = ./home-assistant/dune-weaver.yaml;
+            homekit = ./home-assistant/homekit.yaml;
             laundry_done = ./home-assistant/laundry-done.yaml;
             nyx_food = ./home-assistant/nyx-food.yaml;
             samsung_tv = ./home-assistant/samsung-tv.yaml;
@@ -107,10 +109,15 @@ in
           age.secrets.desktop-mac.file = ../../../secrets/desktop-mac.age;
           virtualisation.oci-containers.containers.home-assistant.volumes = [
             "${config.age.secrets.desktop-mac.path}:/run/desktop-mac:ro"
+            "/run/home-assistant/homekit-filter.json:/config/homekit-filter.json:ro"
           ];
-          systemd.services.podman-home-assistant.restartTriggers = [
-            config.age.secrets.desktop-mac.file
-          ];
+          systemd.services.podman-home-assistant = {
+            restartTriggers = [ config.age.secrets.desktop-mac.file ];
+            preStart = ''
+              ${lib.getExe pkgs.python3} ${./home-assistant/prepare.py} /var/lib/home-assistant \
+                ${./home-assistant/homekit-entities.json} > /run/home-assistant/homekit-filter.json
+            '';
+          };
 
           # Check throughout the reboot window so a late update can still land overnight.
           autoUpgrade = {

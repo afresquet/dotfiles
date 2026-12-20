@@ -30,6 +30,19 @@
     in
     {
       checks = {
+        home-assistant-tests =
+          let
+            pi = self.nixosConfigurations.Home-Server.config;
+            ha = pi.virtualisation.oci-containers.containers.home-assistant;
+          in
+          assert !(pi.systemd.timers ? home-assistant-sync);
+          assert !(pi.systemd.services ? home-assistant-hacs-install);
+          assert !(lib.any (lib.hasInfix "/dotfiles/") ha.volumes);
+          assert pi.home-assistant-container.packages ? homekit;
+          test "home-assistant-tests" [ (pkgs.python3.withPackages (ps: [ ps.pyyaml ])) ] ''
+            cd ${../hosts/home-server/home-assistant}
+            python -B ${../../tests/home_assistant.py}
+          '';
         github-agent-tests =
           test "github-agent-tests" [ pkgs.python3 pkgs.python3Packages.flake8 pkgs.git ]
             ''
