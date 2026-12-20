@@ -6,7 +6,7 @@ from pathlib import Path
 from github_api import BRANCH_PREFIX, CFG, bot
 
 
-def git(*args, cwd, token=None, check=True):
+def git(*args, cwd, token=None, check=True, timeout=None):
     """Keep the installation token out of command arguments and persistent Git configuration."""
     env = {
         "HOME": CFG["home"],
@@ -31,7 +31,7 @@ def git(*args, cwd, token=None, check=True):
         "-c", "core.sshCommand=false",
         "-c", "credential.helper=",
     ]
-    r = subprocess.run([CFG["git"], *safe, *args], cwd=cwd, env=env, capture_output=True, text=True)
+    r = subprocess.run([CFG["git"], *safe, *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
     if check and r.returncode:
         raise RuntimeError(f"git {' '.join(args)}: {r.stderr.strip()}")
     return r

@@ -31,9 +31,7 @@
       agents.codex = {
         package = pkgs.codex;
         unfree = [ ];
-        # An auth.json (from `codex login`, copied out of ~/.codex), which
-        # only seeds the session user's: Codex rewrites its own as it
-        # refreshes the login.
+        privatePaths = [ ".codex" ];
         secret = "codex-agent-auth";
         model = null;
         session =

@@ -17,7 +17,7 @@ class Tests(unittest.TestCase):
         db.close()
         db = bot.inbox()
         self.assertEqual(db.execute("SELECT offset FROM cursor").fetchone(), (12,))
-        with patch.object(bot, "TURN", return_value=("a" * 4001, "new")) as turn, patch.object(bot, "telegram") as send:
+        with patch.object(bot, "turn", return_value=("a" * 4001, "new")) as turn, patch.object(bot, "telegram") as send:
             send.side_effect = [TimeoutError(), None, TimeoutError()]
             with self.assertRaises(TimeoutError):
                 bot.deliver(db)
@@ -37,7 +37,7 @@ class Tests(unittest.TestCase):
     def test_turn_interrupted(self):
         db = bot.inbox()
         bot.enqueue(db, [dict(update_id=13, message=dict(chat=dict(id=7), text="run once"))])
-        with patch.object(bot, "TURN", side_effect=KeyboardInterrupt) as turn, patch.object(bot, "telegram") as send:
+        with patch.object(bot, "turn", side_effect=KeyboardInterrupt) as turn, patch.object(bot, "telegram") as send:
             with self.assertRaises(KeyboardInterrupt):
                 bot.deliver(db)
             db.close()
@@ -46,6 +46,43 @@ class Tests(unittest.TestCase):
             self.assertIn("interrupted", send.call_args.kwargs["text"])
             turn.assert_called_once()
         db.close()
+
+    def test_login(self):
+        with patch.dict(os.environ, HOME=os.getcwd(), TELEGRAM_BOT_TOKEN="secret", TELEGRAM_CHAT_ID="7"), \
+                patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "oauth url")) as run:
+            for name in ("antigravity", "codex"):
+                with patch.object(bot, "AGENT", name):
+                    reply, conversation = bot.turn("hello", "old")
+                    self.assertIn("Sign in", reply)
+                    self.assertNotIn("oauth", reply)
+                    self.assertEqual(conversation, "old")
+                    self.assertNotIn("TELEGRAM_BOT_TOKEN", run.call_args.kwargs["env"])
+                    self.assertNotIn("TELEGRAM_CHAT_ID", run.call_args.kwargs["env"])
+            run.return_value.returncode = 0
+            self.assertIn("codex credentials", bot.turn("/status", "old")[0])
+            self.assertEqual(run.call_count, 3)
+
+    def test_conversations(self):
+        with patch.dict(os.environ, TELEGRAM_BOT_TOKEN="secret"), patch.object(subprocess, "run") as run:
+            run.return_value = subprocess.CompletedProcess([], 0, '{"response":"ok","conversation_id":"new"}', "")
+            self.assertEqual(bot.antigravity("hello", "old"), ("ok", "new"))
+            self.assertIn("old", run.call_args.args[0])
+            self.assertNotIn("TELEGRAM_BOT_TOKEN", run.call_args.kwargs["env"])
+
+            def codex(cmd, **kwargs):
+                self.assertIn("resume", cmd)
+                self.assertNotIn("TELEGRAM_BOT_TOKEN", kwargs["env"])
+                bot.Path("last-message").write_text("ok")
+                return subprocess.CompletedProcess([], 0, '{"type":"thread.started","thread_id":"new"}', "")
+
+            run.side_effect = codex
+            self.assertEqual(bot.codex("hello", "old"), ("ok", "new"))
+            run.side_effect = None
+            run.return_value = subprocess.CompletedProcess([], 1, '{"error":"oauth","conversation_id":"bad","type":"thread.started","thread_id":"bad"}', "oauth")
+            for provider in (bot.codex, bot.antigravity):
+                reply, conversation = provider("hello", "old")
+                self.assertNotIn("oauth", reply)
+                self.assertEqual(conversation, "old")
 
     def test_timeout(self):
         with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("exe", 1)):

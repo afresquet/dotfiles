@@ -177,7 +177,10 @@
       agents.claude = {
         package = pkgs.claude-code;
         unfree = [ "claude-code" ];
-        # A Claude Code OAuth token, from `claude setup-token`.
+        privatePaths = [
+          ".claude"
+          ".claude.json"
+        ];
         secret = "claude-agent-token";
         model = "opus";
         session =

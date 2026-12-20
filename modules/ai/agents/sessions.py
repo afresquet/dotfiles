@@ -1,8 +1,11 @@
 """Translate the selected agent's Nix settings into a noninteractive session."""
 
 import json
-import threading
+import os
+import subprocess
+import tempfile
 from pathlib import Path
+from typing import Callable, NamedTuple
 
 
 def session(agent, phase, prompt, cwd, out, schema, write, protect):
@@ -10,9 +13,9 @@ def session(agent, phase, prompt, cwd, out, schema, write, protect):
     `out`. A phase that may write also gets the `write` paths; the `protect`
     paths stay read-only in every phase, whatever else allows them.
 
-    Returns (cmd, env, stdin, read); read(transcript) gives the structured
-    output, or None, and why."""
-    return SESSIONS[agent["name"]](agent, phase, prompt, Path(cwd), out, schema, write, protect)
+    Returns (cmd, env, stdin, read). Add env to the authenticated environment.
+    read(transcript) returns the structured output or None."""
+    return PROVIDERS[agent["name"]].session(agent, phase, prompt, Path(cwd), out, schema, write, protect)
 
 
 def model_args(agent):
@@ -46,9 +49,6 @@ def claude_session(agent, phase, prompt, cwd, out, schema, write, protect):
         "--add-dir", str(out),
         *args,
     ]
-    # Whitespace anywhere is dropped: a token copied from a terminal often
-    # comes with a line break where it wrapped.
-    env = {"CLAUDE_CODE_OAUTH_TOKEN": "".join(Path(agent["credentialFile"]).read_text().split())}
 
     def read(transcript):
         result = None
@@ -57,27 +57,71 @@ def claude_session(agent, phase, prompt, cwd, out, schema, write, protect):
                 event = json.loads(line)
             except ValueError:
                 continue
-            if event.get("type") == "result":
+            if isinstance(event, dict) and event.get("type") == "result":
                 result = event
-        return (result or {}).get("structured_output"), result and result.get("subtype")
+        return (result or {}).get("structured_output")
 
-    return cmd, env, prompt, read
+    return cmd, {}, prompt, read
 
 
-CODEX_AUTH = threading.Lock()
+class AuthError(RuntimeError):
+    pass
+
+
+def claude_env(agent):
+    # Terminal wrapping can introduce whitespace inside the token.
+    token = "".join(Path(agent["credentialFile"]).read_text().split())
+    if not token:
+        raise AuthError("Empty Claude token")
+    return {"CLAUDE_CODE_OAUTH_TOKEN": token}
+
+
+def codex_env(agent):
+    home = Path(agent["stateDir"])
+    auth = home / "auth.json"
+    if not auth.exists():
+        home.mkdir(mode=0o700, exist_ok=True)
+        seed = Path(agent["credentialFile"]).read_text()
+        if not isinstance(json.loads(seed), dict):
+            raise AuthError("Invalid Codex credentials")
+        # Concurrent workers must never replace a login Codex has refreshed.
+        with tempfile.NamedTemporaryFile(dir=home, mode="w") as tmp:
+            tmp.write(seed)
+            tmp.flush()
+            try:
+                os.link(tmp.name, auth)
+            except FileExistsError:
+                pass
+    return {"CODEX_HOME": str(home)}
+
+
+def antigravity_env(agent):
+    # launchd's service account has no login keychain.
+    return {"AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "true"}
+
+
+def authenticate(name, exe, env, agent=None, login=False):
+    provider = PROVIDERS[name]
+    try:
+        if agent is not None:
+            env = {**env, **provider.prepare(agent)}
+        if login:
+            if not provider.login:
+                raise AuthError("Rotate the Claude setup-token in agenix and redeploy.")
+            if subprocess.run([exe, *provider.login], env=env, cwd=env["HOME"]).returncode:
+                raise AuthError(f"{name} login failed")
+        if provider.status:
+            status = subprocess.run([exe, *provider.status], env=env, cwd=env["HOME"], timeout=20,
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if status.returncode:
+                raise AuthError(f"{name} login unavailable")
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        raise AuthError(f"Could not check {name} credentials") from None
+    return env
 
 
 def codex_session(agent, phase, prompt, cwd, out, schema, write, protect):
     """`codex exec`; `phases` holds each phase's permission profile."""
-    home = Path(agent["stateDir"])
-    # Codex rewrites auth.json whenever it refreshes the login, so the secret
-    # only seeds it: delete the file to seed it again after a new login.
-    with CODEX_AUTH:
-        auth = home / "auth.json"
-        if not auth.exists():
-            home.mkdir(mode=0o700, exist_ok=True)
-            auth.touch(mode=0o600)
-            auth.write_text(Path(agent["credentialFile"]).read_text())
     profile = json.loads(json.dumps(agent["phases"][phase]))
     fs = profile.setdefault("filesystem", {})
     if "write" in fs.values():
@@ -104,11 +148,11 @@ def codex_session(agent, phase, prompt, cwd, out, schema, write, protect):
 
     def read(_transcript):
         try:
-            return drop_nulls(json.loads(last.read_text())), "ok"
-        except (OSError, ValueError) as e:
-            return None, e
+            return drop_nulls(json.loads(last.read_text()))
+        except (OSError, ValueError):
+            return None
 
-    return cmd, {"CODEX_HOME": str(home)}, prompt, read
+    return cmd, {}, prompt, read
 
 
 def toml(value):
@@ -168,14 +212,14 @@ def antigravity_session(agent, phase, prompt, cwd, out, schema, write, protect):
         f"--print={prompt}",
     ]
     env = {
-        # The user's own sign-in, kept in a file under ~/.gemini: a daemon
-        # user has no login keychain to hold it.
-        "AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "true",
         # agy runs commands in an interactive shell, whose /etc/bashrc
         # (nix-darwin's) would otherwise replace PATH with the system's.
         "__NIX_DARWIN_SET_ENVIRONMENT_DONE": "1",
         "CLAUDE_CODE_TMPDIR": agent["sandboxTmp"],
     }
+
+    if phase == "coordinator":
+        env["XDG_CACHE_HOME"] = agent["sandboxTmp"]
 
     def read(transcript):
         result = {}
@@ -184,11 +228,22 @@ def antigravity_session(agent, phase, prompt, cwd, out, schema, write, protect):
                 event = json.loads(line)
             except ValueError:
                 continue
-            if event.get("event") == "result":
-                result = event.get("result") or {}
-        return result.get("structured_output"), result.get("error") or result.get("status")
+            if isinstance(event, dict) and event.get("event") == "result":
+                result = event["result"] if isinstance(event.get("result"), dict) else {}
+        return result.get("structured_output") if not result.get("error") else None
 
     return cmd, env, "", read
 
 
-SESSIONS = {"claude": claude_session, "codex": codex_session, "antigravity": antigravity_session}
+class Provider(NamedTuple):
+    session: Callable
+    prepare: Callable
+    status: list
+    login: list
+
+
+PROVIDERS = {
+    "claude": Provider(claude_session, claude_env, [], []),
+    "codex": Provider(codex_session, codex_env, ["login", "status"], ["login", "--device-auth"]),
+    "antigravity": Provider(antigravity_session, antigravity_env, ["login", "--status"], ["login", "--no-browser"]),
+}

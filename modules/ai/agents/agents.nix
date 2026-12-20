@@ -1,5 +1,15 @@
 # Each agent registers its own credentials, confinement and session commands.
 # The Telegram and GitHub services select a registry entry by name.
+let
+  sessions =
+    pkgs:
+    pkgs.python3Packages.toPythonModule (
+      pkgs.runCommand "agent-sessions" { nativeBuildInputs = [ pkgs.python3Packages.flake8 ]; } ''
+        flake8 --show-source --ignore E501 ${./sessions.py}
+        install -Dm644 ${./sessions.py} $out/${pkgs.python3.sitePackages}/agent_sessions.py
+      ''
+    );
+in
 {
   flake.modules.darwin.agents =
     { lib, pkgs, ... }:
@@ -11,6 +21,7 @@
           description = ''
             The coding agents, by name, as their aspects define them. Each has:
             - `package`, and `unfree`, the names to allow for it;
+            - `privatePaths`, home-relative state hidden from other agents;
             - `secret`, the agenix secret with its credentials (or null), which
               the module that runs it decrypts for the session's user;
             - `model`, what it runs unless told otherwise (null: its own default);
@@ -32,18 +43,14 @@
         };
       };
 
-      config.agentSessions = pkgs.python3Packages.toPythonModule (
-        pkgs.runCommand "agent-sessions" { nativeBuildInputs = [ pkgs.python3Packages.flake8 ]; } ''
-          flake8 --show-source --ignore E501 ${./sessions.py}
-          install -Dm644 ${./sessions.py} $out/${pkgs.python3.sitePackages}/agent_sessions.py
-        ''
-      );
+      config.agentSessions = sessions pkgs;
     };
 
   flake.modules.homeManager.agents =
     { lib, pkgs, ... }:
     let
       bridge = pkgs.writers.writePython3Bin "telegram-bridge" {
+        libraries = [ (sessions pkgs) ];
         flakeIgnore = [ "E501" ];
       } (builtins.readFile ./telegram_bridge.py);
     in

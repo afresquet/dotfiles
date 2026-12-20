@@ -60,7 +60,10 @@ in
         "/var/run/agenix.d"
         "/private/var/run/agenix.d"
         "/Users/${config.system.primaryUser}"
-      ];
+      ]
+      ++ lib.concatMap (name: map (dir: "${home}/${dir}") config.agents.${name}.privatePaths) (
+        lib.remove cfg.agent (lib.attrNames config.agents)
+      );
       # Per-session worktree and its .bare git dir are granted by sessions.py
       # so a session on one repo cannot touch another repo's .bare/hooks.
       writable = [
@@ -89,6 +92,7 @@ in
 
       configFile = pkgs.writeText "github-agent.json" (
         builtins.toJSON {
+          inherit user;
           inherit (cfg)
             appId
             label
@@ -369,6 +373,12 @@ in
             });
 
         environment.systemPackages = [
+          (pkgs.writeShellApplication {
+            name = "github-agent-auth";
+            text = ''
+              exec ${lib.getExe dispatcher} ${configFile} auth "$@"
+            '';
+          })
           watch
           valaxor
         ];

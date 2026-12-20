@@ -15,7 +15,8 @@
             ${script}
             touch "$out"
           '';
-      inherit (self.darwinConfigurations.Alvaros-Mac-mini.config) monitoring;
+      inherit (self.darwinConfigurations.Alvaros-Mac-mini.config) monitoring agents;
+      telegramAgents = self.homeConfigurations."afresquet@Alvaros-Mac-mini".config.agents;
       alerts = lib.concatMap (
         host:
         lib.mapAttrsToList (name: a: {
@@ -29,14 +30,23 @@
     in
     {
       checks = {
-        github-agent-tests = test "github-agent-tests" [ pkgs.python3 pkgs.python3Packages.flake8 ] ''
-          ln -s ${../ai/agents/sessions.py} agent_sessions.py
-          export PYTHONPATH="$PWD:${../ai/github-agent}"
-          flake8 -j1 --ignore E501 ${../ai/github-agent}/*.py
-          python -B ${../../tests/github_agent_test.py}
-        '';
+        github-agent-tests =
+          test "github-agent-tests" [ pkgs.python3 pkgs.python3Packages.flake8 pkgs.git ]
+            ''
+              ln -s ${../ai/agents/sessions.py} agent_sessions.py
+              export PYTHONPATH="$PWD:${../ai/github-agent}"
+              flake8 -j1 --ignore E501 ${../ai/github-agent}/*.py agent_sessions.py
+              export AGENT_REGISTRY=${
+                json "providers.json" {
+                  github = lib.attrNames agents;
+                  telegram = lib.mapAttrs (_: a: a.telegram.channel) telegramAgents;
+                }
+              }
+              python -B ${../../tests/github_agent_test.py}
+            '';
         telegram-bridge-tests = test "telegram-bridge-tests" [ pkgs.python3 pkgs.python3Packages.flake8 ] ''
-          export PYTHONPATH=${../ai/agents}
+          ln -s ${../ai/agents/sessions.py} agent_sessions.py
+          export PYTHONPATH="$PWD:${../ai/agents}"
           flake8 -j1 --ignore E501 ${../ai/agents/telegram_bridge.py}
           python -B ${../../tests/telegram_test.py}
         '';

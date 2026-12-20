@@ -107,54 +107,45 @@ that repo's secrets, so keep this in mind before granting it.
 
 Set `githubAgent.appId` in the host to the App ID.
 
-### Secrets
+### Credentials and switching agents
 
-All three are agenix secrets owned by `agent`, mode 0400:
+`meta.agent` sets the default for GitHub and Telegram. Override
+`githubAgent.agent` in the Mac mini system config or `agentTelegram.agent`
+in a home config to switch them independently. Use `claude`, `codex` or
+`antigravity`. Clear any provider-specific `githubAgent.model` override
+when switching.
 
-- `github-agent.age`: the App's private key (`.pem`).
-- `github-webhook.age`: the webhook secret.
-- The coding agent's credentials, by `githubAgent.agent` (default
-  `meta.agent`):
-  - `claude`: `claude-agent-token.age`, a Claude Code OAuth token from
-    `claude setup-token`.
-  - `codex`: `codex-agent-auth.age`, the `~/.codex/auth.json` that
-    `codex login` writes. It only seeds `/Users/agent/.codex/auth.json`,
-    which Codex rewrites as it refreshes the login; delete that file to seed
-    it again.
-  - `antigravity`: no secret. Sign in once as the `agent` user, with your
-    Google account, so its sessions run on the subscription:
-    `sudo -u agent -H env AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true agy`
-    (paste the authorization code it asks for, then quit). The variable
-    keeps the sign-in in a file under `/Users/agent/.gemini` instead of a
-    keychain, which a daemon user doesn't have.
+GitHub runs as `agent`. Its GitHub App key (`github-agent.age`) and webhook
+secret (`github-webhook.age`) are always provisioned by agenix. The active
+provider also needs its own login, separate from the Telegram user's.
 
-### Which coding agent
+| Provider | GitHub credentials |
+| --- | --- |
+| `antigravity` | Run the login command below once. It uses `agy login --no-browser` and file storage under `/Users/agent/.gemini` because the daemon has no login keychain. |
+| `codex` | `codex-agent-auth.age` seeds `/Users/agent/.codex/auth.json`. Codex refreshes that copy. Use the login command below to replace a stale login by device auth. |
+| `claude` | Put the output of `claude setup-token` in `claude-agent-token.age` and redeploy to rotate it. |
 
-`githubAgent.agent` picks the agent both sessions run; it defaults to
-`meta.agent`, which the Telegram session defaults to as well. The agents are
-defined by their own aspects (`modules/ai/claude.nix`, `codex.nix`,
-`antigravity-cli.nix`), whose `agents.<name>` entry holds its package,
-credentials and confinement; `modules/ai/agents/sessions.py` builds the
-command for a session. Nothing in this module depends on which one runs.
-Claude Code is the one this has run on. Codex's sandbox was checked on Linux
-and under Seatbelt on the Mac mini (codex 0.172) with the same rules: hidden
-paths (a missing one is fine), read-only clone config and hooks, domain
-allowlist, the Nix daemon socket, commits from a worktree. Its implementer can
-also write the system temp directory, as Claude's can.
+After applying the system on the mini, run these from your terminal.
+Start in `/tmp` so the service user can resolve its working directory
+without a `getcwd` error. Use `login` only if needed for Antigravity or Codex.
 
-Antigravity (agy 1.5.21) doesn't run in its own sandbox, which leaves nix
-with no way to its daemon on macOS and never started on Linux. It runs
-unconfined inside Anthropic's sandbox-runtime (`srt`), the runtime behind
-Claude Code's sandbox, with the same rules. Checked on the Mac mini through
-the dispatcher's own session code, as the login user rather than `agent`:
-both phases return their structured result, the secrets and your home are
-hidden, the clone's config and hooks are read-only, only the allowed domains
-answer, nix builds and runs through the daemon, and the coordinator can write
-nothing but its temp directory and reaches only agy's own domains. What it
-gives up against the other two is in the note on its entry in
-`antigravity-cli.nix`: its commands can read agy's sign-in and reach every
-localhost port. Still untested: a run as the `agent` user with its
-file-stored sign-in.
+```nu
+cd /tmp
+sudo -H -u agent /run/current-system/sw/bin/github-agent-auth status
+sudo -H -u agent /run/current-system/sw/bin/github-agent-auth login
+sudo -H -u agent /run/current-system/sw/bin/github-agent-auth check
+```
+
+`status` checks local credentials only. `check` makes one real model request
+through the coordinator sandbox in a temporary Git repository. It does
+not contact GitHub. Each Git step has a 10-second limit and the sandboxed
+model probe has a 90-second limit. Failures report categories without
+printing provider output. Jobs waiting for credentials retry during hourly
+reconciliation. Check `/var/log/github-agent.err` for daemon errors.
+
+Antigravity runs inside sandbox-runtime so the implementer can reach the
+Nix daemon socket on macOS. Its commands share access to the active Google
+login and localhost ports. The other providers' state directories are denied.
 
 ### Tailscale Funnel
 

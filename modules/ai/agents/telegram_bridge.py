@@ -1,5 +1,6 @@
 """Run one persistent conversation for the configured Telegram chat. Send /new to reset it."""
 
+import agent_sessions
 import json
 import os
 import sqlite3
@@ -32,8 +33,22 @@ def telegram(method, patience=30, **params):
         return json.load(r)["result"]
 
 
+def agent_env():
+    return {k: v for k, v in os.environ.items() if k not in {"TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"}}
+
+
+def turn(text, conversation):
+    try:
+        agent_sessions.authenticate(AGENT, EXE, agent_env())
+    except agent_sessions.AuthError as err:
+        return f"{err}. Sign in on the host as the Telegram user and resend.", conversation
+    if text.strip() == "/status":
+        return f"{AGENT} credentials available.", conversation
+    return {"codex": codex, "antigravity": antigravity}[AGENT](text, conversation)
+
+
 def failure(run):
-    return (run.stderr.strip() or f"{AGENT} exited {run.returncode} without an answer")[-3000:]
+    return f"{AGENT} failed (exit {run.returncode}). Check /status or use /new to reset the conversation."
 
 
 def codex(text, conversation):
@@ -48,18 +63,20 @@ def codex(text, conversation):
                 *(["resume", conversation] if conversation else []),
                 "--skip-git-repo-check", "--json", "--output-last-message", str(last), "-",
             ],
-            input=text, capture_output=True, text=True, timeout=TURN_TIMEOUT,
+            input=text, env=agent_env(), capture_output=True, text=True, timeout=TURN_TIMEOUT,
         )
     except subprocess.TimeoutExpired:
         return f"{AGENT} timed out after {TURN_TIMEOUT}s", conversation
+    if run.returncode or not last.is_file() or not (reply := last.read_text().strip()):
+        return failure(run), conversation
     for line in run.stdout.splitlines():
         try:
             event = json.loads(line)
         except ValueError:
             continue
-        if event.get("type") == "thread.started":
+        if isinstance(event, dict) and event.get("type") == "thread.started" and isinstance(event.get("thread_id"), str):
             conversation = event["thread_id"]
-    return (last.read_text() if last.exists() else failure(run)), conversation
+    return reply, conversation
 
 
 def antigravity(text, conversation):
@@ -70,7 +87,7 @@ def antigravity(text, conversation):
                 *(["--conversation", conversation] if conversation else []),
                 f"--print={text}",
             ],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TURN_TIMEOUT,
+            stdin=subprocess.DEVNULL, env=agent_env(), capture_output=True, text=True, timeout=TURN_TIMEOUT,
         )
     except subprocess.TimeoutExpired:
         return f"{AGENT} timed out after {TURN_TIMEOUT}s", conversation
@@ -78,10 +95,13 @@ def antigravity(text, conversation):
         out = json.loads(run.stdout)
     except ValueError:
         return failure(run), conversation
-    return out.get("response") or out.get("error") or failure(run), out.get("conversation_id") or conversation
-
-
-TURN = {"codex": codex, "antigravity": antigravity}[AGENT]
+    if run.returncode or not isinstance(out, dict) or out.get("error"):
+        return failure(run), conversation
+    reply = out.get("response")
+    if not isinstance(reply, str) or not reply.strip():
+        return failure(run), conversation
+    session = out.get("conversation_id")
+    return reply, session if isinstance(session, str) and session else conversation
 
 
 def inbox():
@@ -127,9 +147,9 @@ def deliver(db):
             with db:
                 db.execute("UPDATE messages SET reply = ? WHERE id = ?", ("Turn interrupted. Check its effects before resending.", uid))
             try:
-                reply, conversation = TURN(text, conversation)
+                reply, conversation = turn(text, conversation)
             except Exception as e:
-                reply = f"I failed: {redact(e)}"
+                reply = f"{AGENT} failed ({type(e).__name__}). Check /status."
         reply = redact(reply.strip() or "(no answer)")
         with db:
             db.execute("UPDATE cursor SET conversation = ?", (conversation,))

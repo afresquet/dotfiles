@@ -92,6 +92,18 @@ The checkout sync timer only fast-forwards a clean `main` tracking
 update must still be based on the tested tip of `main` when it publishes.
 If the branch moves, run the workflow again against the new tip.
 
+## Coding agents
+
+Set `meta.agent` in `modules/meta.nix` to `claude`, `codex` or `antigravity`.
+Apply the system for GitHub and the home configuration for Telegram.
+[GitHub setup](modules/ai/github-agent/README.md#credentials-and-switching-agents)
+covers the separate daemon login and per-service overrides.
+
+Telegram uses your normal account on each host. Sign in there using `agy
+login --no-browser` or `codex login --device-auth`. Send `/status` to check
+the selected bridge and `/new` to reset its conversation. Claude uses its
+native channel and interactive login.
+
 The Telegram bridge stores pending messages, unsent replies and conversation
 IDs in a private SQLite file in the session directory. A restart during an
 agent turn reports the interruption so you can check what ran before retrying.

@@ -183,7 +183,7 @@ in
             };
             Service = {
               ExecStart = lib.getExe superviseScript;
-              ExecStop = "-${rex} kill ${session} --autostart=false";
+              ExecStop = "-${rex} session kill ${session} --autostart=false";
               Restart = "always";
               RestartSec = 30;
             };

@@ -5,6 +5,7 @@ import hmac
 import json
 import os
 import shutil
+import sys
 import threading
 import time
 import traceback
@@ -16,8 +17,9 @@ from github_api import (
     RUN_LINK, TOKENS, TRUSTED_ASSOCIATIONS, api, app_jwt, bot, comment, get, get_all,
     labels_of, log, trusted,
 )
+from agent_sessions import AuthError
 from agent_git import Repo, agent_branch_issue, git, item_lock, rev
-from agent_execution import COORDINATOR_SCHEMA, IMPLEMENTER_SCHEMA, run_agent
+from agent_execution import COORDINATOR_SCHEMA, IMPLEMENTER_SCHEMA, auth_command, run_agent
 from agent_publish import checklist, checklist_text, feedback, normalize, publish, set_needs_info
 from agent_merge import merge
 from agent_queue import Queue
@@ -217,16 +219,18 @@ def work(repo_full, installation, token, issue, force, rebase=False):
     saved = state.pop("plan", None)
     resumed = gated and approved and saved is not None and saved["key"] == key
     same = state.get("key") == key
-    retry = same and state.get("status") in {"running", "failed"}
+    provider = CFG["agent"]["name"]
+    waiting = same and state.get("status") == "auth" and state.get("provider") == provider
+    retry = same and state.get("status") in {"running", "failed"} and state.get("provider") == provider
     if retry and not force and (state.get("attempts", 0) >= 4 or time.time() < state.get("retryAt", 0)):
         return
-    unchanged = not force and not resumed and same and not retry
+    unchanged = not force and not resumed and same and state.get("status") not in {"running", "failed", "auth"}
     if unchanged and not rebase:
         return
     rebase_only = unchanged
     log(f"{repo_full}#{number}: {issue['title']}")
     attempts = state.get("attempts", 0) + 1 if retry and not force else 1
-    state.update(key=key, status="running", attempts=attempts, retryAt=time.time() + 3600 * 2 ** (attempts - 1))
+    state.update(key=key, provider=provider, status="running", attempts=attempts, retryAt=time.time() + 3600 * 2 ** (attempts - 1))
     if not rebase_only and any(b.endswith(" open") for b in blockers):
         state["status"] = "blocked"
         write_state(state_file, state)
@@ -318,6 +322,11 @@ def work(repo_full, installation, token, issue, force, rebase=False):
             # Ignore our own checklist edits while preserving concurrent user edits.
             thread.set_issue(issue["title"], body)
             state["key"] = thread.key
+    except AuthError as e:
+        state["status"] = "auth"
+        log(f"{repo_full}#{number}: {e}. Run github-agent-auth status as the service user.")
+        if not waiting:
+            comment(repo_full, feedback_on, TOKENS.get(installation), f"{thread.mention}Waiting for {provider} credentials on the host.{MARKER}")
     except Exception as e:
         state["status"] = "failed"
         log(traceback.format_exc())
@@ -446,6 +455,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    if sys.argv[2:3] == ["auth"]:
+        return auth_command(sys.argv[3:])
     # Put a name to the bot early, so route() can drop its own deliveries.
     for inst in get_all("/app/installations", app_jwt())[:1]:
         bot(TOKENS.get(inst["id"]))
