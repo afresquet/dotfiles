@@ -23,7 +23,7 @@ without breaking them.
   demand) and commits it only once `check.yml` and `build.yml` pass on it;
   failures open a "Flake update failed" issue. It first runs
   `nix run .#update-pins`, which rewrites the versions that have no lockable
-  source (`overlays/claude-code/manifest.json`, `modules/homelab/hacs.json`,
+  source (`overlays/claude-code/manifest.json`,
   `modules/homelab/monitoring/dashboards/grafana-com.json`); don't run it
   either unless asked. `check.yml` runs on every
   push and tracks evaluation warnings in an "Evaluation warnings" issue;

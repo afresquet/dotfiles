@@ -33,16 +33,6 @@
     let
       cfg = config.home-assistant-container;
       dataDir = "/var/lib/home-assistant";
-      hacs = lib.importJSON ./hacs.json;
-      hacsSrc = pkgs.runCommand "hacs-${hacs.version}" { nativeBuildInputs = [ pkgs.unzip ]; } ''
-        unzip -q ${
-          pkgs.fetchurl {
-            url = "https://github.com/hacs/integration/releases/download/${hacs.version}/hacs.zip";
-            inherit (hacs) hash;
-          }
-        } -d $out
-      '';
-
       # Keep the metric filter declarative without replacing the user's configuration.yaml.
       prometheusYaml = builtins.toFile "ha-prometheus.yaml" ''
         # Managed by the dotfiles flake (the home-assistant aspect). Edit it there.
@@ -85,8 +75,6 @@
             Entities and automations defined here are read-only in the UI.
           '';
         };
-
-        hacs.enable = lib.mkEnableOption "HACS (Home Assistant Community Store)";
 
         trustedProxies = lib.mkOption {
           type = lib.types.listOf lib.types.str;
@@ -139,29 +127,6 @@
             # Keep container usage visible in cAdvisor's per-unit metrics.
             "--cgroups=split"
           ];
-        };
-
-        # Copy HACS into the writable config directory to avoid mounting the Nix store.
-        systemd.services.home-assistant-hacs-install = lib.mkIf cfg.hacs.enable {
-          description = "Install HACS into Home Assistant config dir";
-          requiredBy = [ "podman-home-assistant.service" ];
-          before = [ "podman-home-assistant.service" ];
-          serviceConfig = {
-            Type = "oneshot";
-            RemainAfterExit = true;
-            ExecStart = lib.getExe (
-              pkgs.writeShellApplication {
-                name = "home-assistant-hacs-install";
-                runtimeInputs = [ pkgs.coreutils ];
-                text = ''
-                  install -d -m 0755 ${dataDir}/custom_components
-                  rm -rf ${dataDir}/custom_components/hacs
-                  cp -r ${hacsSrc} ${dataDir}/custom_components/hacs
-                  chmod -R u+w ${dataDir}/custom_components/hacs
-                '';
-              }
-            );
-          };
         };
 
         systemd.services.home-assistant-packages = lib.mkIf (cfg.packages != { }) {
@@ -285,7 +250,6 @@
           prometheusYaml
         ]
         ++ lib.optional (cfg.packages != { }) packagesDir
-        ++ lib.optional cfg.hacs.enable hacsSrc
         ++ lib.optional (cfg.trustedProxies != [ ]) (builtins.toJSON cfg.trustedProxies);
 
         monitoring.exporters.home-assistant = {

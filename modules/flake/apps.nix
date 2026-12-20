@@ -47,21 +47,6 @@
 
           ${lib.getExe updateClaudeCode}
 
-          # HACS: the release zip, which carries the built frontend the
-          # repository doesn't.
-          target="$root/modules/homelab/hacs.json"
-          current=$(jq -r .version "$target")
-          latest=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/hacs/integration/releases/latest)
-          version=''${latest##*/}
-          if [ "$version" = "$current" ]; then
-            echo "hacs is already at $current"
-          else
-            hash=$(prefetch "https://github.com/hacs/integration/releases/download/$version/hacs.zip")
-            jq -n --arg version "$version" --arg hash "$hash" '{ $version, $hash }' > "$tmp"
-            mv "$tmp" "$target"
-            echo "hacs: $current -> $version"
-          fi
-
           # grafana.com dashboards: every id the Pi declares, at its latest
           # revision. Ids no longer declared are dropped.
           target="$root/modules/homelab/monitoring/dashboards/grafana-com.json"

@@ -50,16 +50,13 @@ in
           };
           monitoring.serverHost = "alvaros-mac-mini.${tailnet}";
 
-          home-assistant-container = {
-            hacs.enable = true;
-            packages = {
-              christmas_tree = ./home-assistant/christmas-tree.yaml;
-              dune_weaver = ./home-assistant/dune-weaver.yaml;
-              laundry_done = ./home-assistant/laundry-done.yaml;
-              nyx_food = ./home-assistant/nyx-food.yaml;
-              samsung_tv = ./home-assistant/samsung-tv.yaml;
-              wake_desktop = ./home-assistant/wake-desktop.yaml;
-            };
+          home-assistant-container.packages = {
+            christmas_tree = ./home-assistant/christmas-tree.yaml;
+            dune_weaver = ./home-assistant/dune-weaver.yaml;
+            laundry_done = ./home-assistant/laundry-done.yaml;
+            nyx_food = ./home-assistant/nyx-food.yaml;
+            samsung_tv = ./home-assistant/samsung-tv.yaml;
+            wake_desktop = ./home-assistant/wake-desktop.yaml;
           };
           reverseProxy.services = {
             dune-weaver.upstream = "192.168.0.37:80";
