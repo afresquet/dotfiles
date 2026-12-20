@@ -54,6 +54,7 @@ in
           home-assistant-container.packages = {
             christmas_tree = ./home-assistant/christmas-tree.yaml;
             dune_weaver = ./home-assistant/dune-weaver.yaml;
+            electricity = ./home-assistant/electricity.yaml;
             homekit = ./home-assistant/homekit.yaml;
             laundry_done = ./home-assistant/laundry-done.yaml;
             nyx_food = ./home-assistant/nyx-food.yaml;
@@ -110,6 +111,8 @@ in
           virtualisation.oci-containers.containers.home-assistant.volumes = [
             "${config.age.secrets.desktop-mac.path}:/run/desktop-mac:ro"
             "/run/home-assistant/homekit-filter.json:/config/homekit-filter.json:ro"
+            "${./home-assistant/energy-costs.yaml}:/config/energy-costs.yaml:ro"
+            "${./home-assistant/energy.jinja}:/config/custom_templates/energy.jinja:ro"
           ];
           systemd.services.podman-home-assistant = {
             restartTriggers = [ config.age.secrets.desktop-mac.file ];

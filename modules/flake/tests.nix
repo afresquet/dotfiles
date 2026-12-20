@@ -39,10 +39,20 @@
           assert !(pi.systemd.services ? home-assistant-hacs-install);
           assert !(lib.any (lib.hasInfix "/dotfiles/") ha.volumes);
           assert pi.home-assistant-container.packages ? homekit;
-          test "home-assistant-tests" [ (pkgs.python3.withPackages (ps: [ ps.pyyaml ])) ] ''
-            cd ${../hosts/home-server/home-assistant}
-            python -B ${../../tests/home_assistant.py}
-          '';
+          assert pi.home-assistant-container.packages ? electricity;
+          assert lib.any (lib.hasSuffix ":/config/energy-costs.yaml:ro") ha.volumes;
+          assert lib.any (lib.hasSuffix ":/config/custom_templates/energy.jinja:ro") ha.volumes;
+          test "home-assistant-tests"
+            [
+              (pkgs.python3.withPackages (ps: [
+                ps.pyyaml
+                ps.jinja2
+              ]))
+            ]
+            ''
+              cd ${../hosts/home-server/home-assistant}
+              python -B ${../../tests/home_assistant.py}
+            '';
         github-agent-tests =
           test "github-agent-tests" [ pkgs.python3 pkgs.python3Packages.flake8 pkgs.git ]
             ''

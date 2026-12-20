@@ -1,8 +1,9 @@
-"""Prepare the Pi's shared HomeKit filter while Home Assistant is stopped."""
+"""Prepare the Pi’s Home Assistant files while the container is stopped."""
 import hashlib
 import json
 from pathlib import Path
 import sys
+import tempfile
 
 
 def homekit_filter(entities, allowed):
@@ -36,9 +37,45 @@ def retire_editor_copy(data):
             editor.write_text("[]\n")
 
 
+OVERVIEW = "{% from 'energy.jinja' import overview %}{{ overview() }}"
+
+
+def add_energy_summary(data):
+    storage = data / ".storage"
+    dashboard = storage / "lovelace.dashboard_house"
+    backup = storage / "lovelace.dashboard_house.before_energy"
+    if storage.is_symlink() or dashboard.is_symlink() or not dashboard.is_file() or backup.exists():
+        return
+    doc = json.loads(dashboard.read_text())
+    if doc.get("key") != dashboard.name or doc.get("version") != 1:
+        return
+    for view in doc["data"]["config"]["views"]:
+        if view.get("path") != "home":
+            continue
+        card = view.get("header", {}).get("card", {})
+        if card.get("type") != "markdown" or OVERVIEW in card["content"]:
+            return
+        card["content"] = card["content"].rstrip() + "\n\n" + OVERVIEW + "\n"
+        # Keep the original inode as a backup and a marker so deleting the summary sticks.
+        with tempfile.NamedTemporaryFile(dir=storage, mode="w", delete=False) as f:
+            tmp = Path(f.name)
+            try:
+                json.dump(doc, f, ensure_ascii=False, indent=2)
+                f.flush()
+                backup.hardlink_to(dashboard)
+                tmp.replace(dashboard)
+            finally:
+                tmp.unlink(missing_ok=True)
+        return
+
+
 if __name__ == "__main__":
     data, allowlist = map(Path, sys.argv[1:])
     retire_editor_copy(data)
+    try:
+        add_energy_summary(data)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        print("Could not add energy totals to Our home", file=sys.stderr)
     try:
         registry = json.loads((data / ".storage/core.entity_registry").read_text())
         result = homekit_filter(registry["data"]["entities"], json.loads(allowlist.read_text()))

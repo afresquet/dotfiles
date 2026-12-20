@@ -1,0 +1,44 @@
+{% set meters = [
+  {'name': 'Washer', 'today': 'sensor.washing_machine_energy_today',
+   'yesterday': 'sensor.washing_machine_energy_yesterday', 'month': 'sensor.washing_machine_energy_month'},
+  {'name': 'Christmas tree', 'today': 'sensor.christmas_tree_energy_today',
+   'yesterday': 'sensor.christmas_tree_energy_yesterday', 'month': 'sensor.christmas_tree_energy_month'},
+  {'name': 'Living room', 'today': 'sensor.living_room_energy_today',
+   'yesterday': 'sensor.living_room_energy_yesterday', 'month': 'sensor.living_room_energy_month'}
+] %}
+
+{% macro energy(period, summary=false) -%}
+  {% set rate = states('input_number.electricity_rate') | float(0) -%}
+  {% set ns = namespace(total=0, count=0) -%}
+  {% if not summary -%}
+| Device | kWh | Cost |
+|:---|---:|---:|
+{% endif -%}
+  {% for meter in meters -%}
+    {% set previous = period == 'yesterday' and 'yesterday' not in meter -%}
+    {% set entity = meter.today if previous else meter[period] -%}
+    {% set value = (state_attr(entity, 'last_period') if previous else states(entity)) | float(none) -%}
+    {% set scale = {'Wh': 0.001, 'kWh': 1, 'MWh': 1000}.get(state_attr(entity, 'unit_of_measurement')) -%}
+    {% set kwh = value * scale if value is not none and scale is not none else none -%}
+    {% if kwh is not none -%}
+      {% set ns.count = ns.count + 1 -%}
+      {% set ns.total = ns.total + kwh -%}
+    {% endif -%}
+    {% if not summary -%}
+| {{ meter.name }} | {{ '%.3f' | format(kwh) if kwh is not none else '—' }} | {{ '€%.3f' | format(kwh * rate) if kwh is not none and rate > 0 else '—' }} |
+{% endif -%}
+  {% endfor -%}
+  {% set coverage = ' (%d/%d)' | format(ns.count, meters | length) if ns.count < meters | length else '' -%}
+  {% set usage = '%.3f' | format(ns.total) if ns.count else '—' -%}
+  {% set cost = '€%.3f' | format(ns.total * rate) if ns.count and rate > 0 else '—' -%}
+  {% if summary -%}
+    {{ usage ~ ' kWh' if ns.count else 'No readings' }}{{ ' · ' ~ cost if ns.count and rate > 0 else '' }}{{ coverage }}
+  {%- else -%}
+| **Total{{ coverage }}** | **{{ usage }}** | **{{ cost }}** |
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro overview() -%}
+[Energy costs](/dashboard-energy-costs/electricity) · **Today** {{ energy('today', true) }}<br>
+**This month** {{ energy('month', true) }}
+{%- endmacro %}

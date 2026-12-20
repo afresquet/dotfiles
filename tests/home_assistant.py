@@ -5,6 +5,8 @@ import re
 import runpy
 import tempfile
 
+from jinja2 import FileSystemLoader
+from jinja2.sandbox import ImmutableSandboxedEnvironment
 import yaml
 
 
@@ -70,3 +72,99 @@ assert len(controls) == 1
 assert controls[0]["visibility"] == [
     {"condition": "state", "entity": "vacuum.l50_pro_ultra", "state_not": ["unavailable", "unknown"]}
 ]
+
+electricity = yaml.safe_load(Path("electricity.yaml").read_text())
+rate = electricity["input_number"]["electricity_rate"]
+assert "initial" not in rate and rate["min"] == 0 and rate["step"] <= 0.001
+page = electricity["lovelace"]["dashboards"]["dashboard-energy-costs"]
+assert page["filename"] == "energy-costs.yaml"
+sections = yaml.safe_load(Path(page["filename"]).read_text())["views"][0]["sections"]
+assert sections[0]["cards"][2]["entities"] == ["input_number.electricity_rate"]
+summary = prepare["OVERVIEW"]
+assert summary in views[0]["header"]["card"]["content"]
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / ".storage/lovelace.dashboard_house"
+    path.parent.mkdir()
+    original = {"version": 1, "key": path.name, "data": {"config": {"views": [
+        {"path": "home", "header": {"card": {"type": "markdown", "content": "My edits"}}},
+        {"path": "other", "sections": []},
+    ]}}}
+    path.write_text(json.dumps(original))
+    prepare["add_energy_summary"](Path(tmp))
+    updated = json.loads(path.read_text())
+    assert json.loads(path.with_name(path.name + ".before_energy").read_text()) == original
+    assert updated["data"]["config"]["views"][0]["header"]["card"]["content"] == "My edits\n\n" + summary + "\n"
+    assert updated["data"]["config"]["views"][1] == original["data"]["config"]["views"][1]
+    path.write_text(json.dumps(original))
+    prepare["add_energy_summary"](Path(tmp))
+    assert json.loads(path.read_text()) == original
+
+env = ImmutableSandboxedEnvironment(loader=FileSystemLoader("."))
+values, units = {}, {}
+
+
+def state_attr(entity, attr):
+    if attr == "unit_of_measurement":
+        return units.get(entity)
+    if attr == "last_period" and entity == "sensor.appliance_daily":
+        return "250"
+
+
+env.globals.update(states=values.get, state_attr=state_attr)
+meters = env.get_template("energy.jinja").module.meters
+assert len(meters) >= 3
+for period in ("today", "yesterday", "month"):
+    assert len({m.get(period, m["today"]) for m in meters}) == len(meters)
+
+# Isolate the three original loads, then simulate adding a native meter.
+del meters[3:]
+for section, period in zip(sections, ["today", "yesterday", "month"], strict=True):
+    ids = ["input_number.electricity_rate"] + [
+        f"sensor.{plug}_energy_{period}" for plug in ("washing_machine", "christmas_tree", "living_room")
+    ]
+    assert [meter[period] for meter in meters] == ids[1:]
+    template = env.from_string(section["cards"][1]["content"])
+    values.update(zip(ids, ["0.25", "1.5", "0.02", "0"]))
+    units.update(dict.fromkeys(ids[1:], "kWh"))
+
+    def render():
+        rows = template.render().strip().splitlines()
+        assert len(rows) == len(meters) + 3 and all(row.startswith("|") for row in rows)
+        return rows
+
+    assert render()[2:] == [
+        "| Washer | 1.500 | €0.375 |",
+        "| Christmas tree | 0.020 | €0.005 |",
+        "| Living room | 0.000 | €0.000 |",
+        "| **Total** | **1.520** | **€0.380** |",
+    ]
+    values[ids[0]] = "0.50"
+    assert "€0.760" in render()[-1]
+    for missing in ("unknown", "unavailable", "0"):
+        values[ids[0]] = missing
+        assert "€" not in "".join(render())
+    values[ids[0]] = "0.25"
+    values[ids[3]] = "unknown"
+    assert render()[-1] == "| **Total (2/3)** | **1.520** | **€0.380** |"
+    values[ids[1]] = "unavailable"
+    assert render()[2] == "| Washer | — | — |"
+    assert render()[-1] == "| **Total (1/3)** | **0.020** | **€0.005** |"
+    values[ids[2]] = "unknown"
+    assert render()[-1] == "| **Total (0/3)** | **—** | **—** |"
+    values[ids[3]] = "0"
+    assert render()[-1] == "| **Total (1/3)** | **0.000** | **€0.000** |"
+    values[ids[1]] = "1.5"
+    meters.append({"name": "Appliance", "today": "sensor.appliance_daily", "month": "sensor.appliance_month"})
+    values.update({"sensor.appliance_daily": "500", "sensor.appliance_month": "0.001"})
+    units.update({"sensor.appliance_daily": "Wh", "sensor.appliance_month": "MWh"})
+    expected = {"today": "0.500", "yesterday": "0.250", "month": "1.000"}
+    assert f"| Appliance | {expected[period]} |" in render()[-2]
+    units[ids[1]] = "W"
+    assert "Total (2/4)" in render()[-1]
+    units[ids[1]] = "kWh"
+    meters.pop()
+
+values["sensor.washing_machine_energy_month"] = "8"
+overview = env.from_string(summary).render()
+assert "Today** 1.500 kWh · €0.375 (2/3)" in overview
+assert "This month** 8.000 kWh · €2.000 (2/3)" in overview

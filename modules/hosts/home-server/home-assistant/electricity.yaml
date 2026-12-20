@@ -1,0 +1,18 @@
+input_number:
+  electricity_rate:
+    name: Electricity rate
+    icon: mdi:cash
+    unit_of_measurement: €/kWh
+    mode: box
+    min: 0
+    max: 5
+    step: 0.0001
+
+lovelace:
+  dashboards:
+    dashboard-energy-costs:
+      mode: yaml
+      title: Energy costs
+      icon: mdi:cash-multiple
+      show_in_sidebar: true
+      filename: energy-costs.yaml

@@ -116,6 +116,23 @@ exported to Git. On a fresh install, create an empty dashboard with URL
 configuration editor. The file is a recovery copy, so back up HA storage
 to retain subsequent changes.
 
+Open **Energy costs** in the sidebar and enter the variable electricity price
+in €/kWh. HA restores this helper after a restart. Zero means unset.
+The current rate applies to every period, including yesterday and the
+month to date. The totals exclude fixed charges. Missing readings are skipped.
+Partial totals show the number of reporting devices. If all readings are
+missing the total stays unavailable. The first restart adds a link and
+daily and monthly totals to the Our home header, backing up the previous
+dashboard in HA storage. Subsequent UI edits are preserved.
+
+Add one entry per measured load to `meters` in `home-assistant/energy.jinja`.
+Use either the appliance or its plug to avoid double counting. The dashboard
+accepts Wh, kWh and MWh. For a cumulative energy sensor, create daily and
+monthly Utility Meter helpers in HA and use their entity IDs for `today`
+and `month`. Omit `yesterday` to read the daily meter's `last_period`
+attribute. For watts, create an Integral helper first to convert power to
+energy. Avoid counting component power as whole-machine consumption.
+
 Both HomeKit bridges use `home-assistant/homekit-entities.json`. To get a
 stable fingerprint without publishing a device address, substitute the
 entity ID below and add the resulting string to the JSON list. Apply the

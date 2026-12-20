@@ -1,0 +1,56 @@
+title: Energy costs
+views:
+  - title: Electricity
+    path: electricity
+    type: sections
+    max_columns: 3
+    header:
+      card:
+        type: markdown
+        text_only: true
+        content: |
+          # Energy costs
+          {% if states('input_number.electricity_rate') | float(0) > 0 %}
+          Estimates use the current rate for all periods. Fixed charges are excluded.
+          {% else %}
+          Enter your electricity rate below to see estimated costs.
+          {% endif %}
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Today
+            icon: mdi:calendar-today
+          - type: markdown
+            grid_options: &wide
+              columns: 12
+              rows: auto
+            content: |
+              {% from 'energy.jinja' import energy %}{{ energy('today') }}
+          - type: entities
+            grid_options: *wide
+            entities:
+              - input_number.electricity_rate
+      - type: grid
+        cards:
+          - type: heading
+            heading: Yesterday
+            icon: mdi:calendar-arrow-left
+          - type: markdown
+            grid_options: *wide
+            content: |
+              {% from 'energy.jinja' import energy %}{{ energy('yesterday') }}
+      - type: grid
+        cards:
+          - type: heading
+            heading: This month
+            icon: mdi:calendar-month-outline
+          - type: markdown
+            grid_options: *wide
+            content: |
+              {% from 'energy.jinja' import energy %}{{ energy('month') }}
+          - type: markdown
+            text_only: true
+            grid_options: *wide
+            content: |
+              Totals include available readings only. A count such as 2/3 means two of three devices reported usage.
