@@ -117,8 +117,10 @@ in
           systemd.services.podman-home-assistant = {
             restartTriggers = [ config.age.secrets.desktop-mac.file ];
             preStart = ''
-              ${lib.getExe pkgs.python3} ${./home-assistant/prepare.py} /var/lib/home-assistant \
-                ${./home-assistant/homekit-entities.json} > /run/home-assistant/homekit-filter.json
+              ${
+                lib.getExe (pkgs.python3.withPackages (ps: [ ps.pyyaml ]))
+              } ${./home-assistant/prepare.py} /var/lib/home-assistant \
+                ${./home-assistant/homekit-entities.json} ${./home-assistant/dashboard.yaml} > /run/home-assistant/homekit-filter.json
             '';
           };
 

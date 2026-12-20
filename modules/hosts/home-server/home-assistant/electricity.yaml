@@ -8,6 +8,21 @@ input_number:
     max: 5
     step: 0.0001
 
+template:
+  - sensor:
+      - name: Measured energy today
+        unique_id: measured_energy_today
+        state: >-
+          {% from 'energy.jinja' import energy %}{{ energy('today', true) }}
+      - name: Measured energy month
+        unique_id: measured_energy_month
+        state: >-
+          {% from 'energy.jinja' import energy %}{{ energy('month', true) }}
+      - name: Measured energy yesterday
+        unique_id: measured_energy_yesterday
+        state: >-
+          {% from 'energy.jinja' import energy %}{{ energy('yesterday', true) }}
+
 lovelace:
   dashboards:
     dashboard-energy-costs:

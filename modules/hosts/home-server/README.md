@@ -116,14 +116,16 @@ exported to Git. On a fresh install, create an empty dashboard with URL
 configuration editor. The file is a recovery copy, so back up HA storage
 to retain subsequent changes.
 
-Open **Energy costs** in the sidebar and enter the variable electricity price
+Open **Energy costs** in the sidebar and tap **Rate** to enter the electricity price
 in €/kWh. HA restores this helper after a restart. Zero means unset.
 The current rate applies to every period, including yesterday and the
 month to date. The totals exclude fixed charges. Missing readings are skipped.
-Partial totals show the number of reporting devices. If all readings are
-missing the total stays unavailable. The first restart adds a link and
-daily and monthly totals to the Our home header, backing up the previous
-dashboard in HA storage. Subsequent UI edits are preserved.
+Devices are ranked by their share of measured usage. Partial totals show the
+number of reporting devices. If all readings are
+missing the total stays unavailable. The first restart replaces the old header summary
+with Today and This month tiles at the top of Our home. Tap either tile
+for the device breakdown. HA storage retains a backup of the previous
+dashboard. Subsequent UI edits are preserved.
 
 Add one entry per measured load to `meters` in `home-assistant/energy.jinja`.
 Use either the appliance or its plug to avoid double counting. The dashboard

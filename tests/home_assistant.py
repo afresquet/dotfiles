@@ -64,7 +64,7 @@ source = Path("dashboard.yaml").read_text()
 views = yaml.safe_load(source)["views"]
 assert [v["path"] for v in views] == ["home", "media", "care"]
 paths = {"/dashboard-house/" + v["path"] for v in views}
-assert set(re.findall(r"navigation_path: (.+)", source)) <= paths
+assert set(re.findall(r"navigation_path: (.+)", source)) <= paths | {"/dashboard-energy-costs/electricity"}
 assert "switch.living_room" not in source and "switch.washing_machine" not in source
 cards = [c for v in views for s in v["sections"] for c in s["cards"]]
 controls = [c for c in cards if any(f["type"] == "vacuum-commands" for f in c.get("features", []))]
@@ -78,26 +78,50 @@ rate = electricity["input_number"]["electricity_rate"]
 assert "initial" not in rate and rate["min"] == 0 and rate["step"] <= 0.001
 page = electricity["lovelace"]["dashboards"]["dashboard-energy-costs"]
 assert page["filename"] == "energy-costs.yaml"
-sections = yaml.safe_load(Path(page["filename"]).read_text())["views"][0]["sections"]
-assert sections[0]["cards"][2]["entities"] == ["input_number.electricity_rate"]
+cost_view, = yaml.safe_load(Path(page["filename"]).read_text())["views"]
+sections = cost_view["sections"]
+badge, = cost_view["badges"]
+assert badge["entity"] == "input_number.electricity_rate" and badge["tap_action"]["action"] == "more-info"
 summary = prepare["OVERVIEW"]
-assert summary in views[0]["header"]["card"]["content"]
-with tempfile.TemporaryDirectory() as tmp:
-    path = Path(tmp) / ".storage/lovelace.dashboard_house"
-    path.parent.mkdir()
-    original = {"version": 1, "key": path.name, "data": {"config": {"views": [
-        {"path": "home", "header": {"card": {"type": "markdown", "content": "My edits"}}},
-        {"path": "other", "sections": []},
-    ]}}}
-    path.write_text(json.dumps(original))
-    prepare["add_energy_summary"](Path(tmp))
-    updated = json.loads(path.read_text())
-    assert json.loads(path.with_name(path.name + ".before_energy").read_text()) == original
-    assert updated["data"]["config"]["views"][0]["header"]["card"]["content"] == "My edits\n\n" + summary + "\n"
-    assert updated["data"]["config"]["views"][1] == original["data"]["config"]["views"][1]
-    path.write_text(json.dumps(original))
-    prepare["add_energy_summary"](Path(tmp))
-    assert json.loads(path.read_text()) == original
+assert summary not in source
+tiles = views[0]["sections"][0]["cards"][:3]
+assert tiles[0]["heading"] == "Energy costs"
+sensors = {s["unique_id"]: s for s in electricity["template"][0]["sensor"]}
+assert [t["name"] for t in tiles[1:]] == ["Today", "This month"]
+for tile in tiles[1:]:
+    sensor = sensors[tile["entity"].split(".")[1]]
+    assert tile["type"] == "tile" and tile["vertical"]
+    assert tile["entity"] == "sensor." + sensor["name"].lower().replace(" ", "_")
+    assert tile["tap_action"] == tile["icon_tap_action"] == {
+        "action": "navigate", "navigation_path": "/dashboard-energy-costs/electricity"
+    }
+
+for old, removed in [(False, False), (True, False), (True, True)]:
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / ".storage/lovelace.dashboard_house"
+        path.parent.mkdir()
+        if old:
+            path.with_name(path.name + ".before_energy").touch()
+        content = "My edits\n" + ("\n" + summary + "\n" if old and not removed else "")
+        original = {"version": 1, "key": path.name, "data": {"config": {"views": [
+            {"path": "home", "type": "sections", "sections": [{"cards": [{"type": "clock"}]}],
+             "header": {"card": {"type": "markdown", "content": content}}},
+            {"path": "other", "sections": []},
+        ]}}}
+        path.write_text(json.dumps(original))
+        prepare["add_energy_summary"](Path(tmp), Path("dashboard.yaml"))
+        updated = json.loads(path.read_text())
+        if removed:
+            assert updated == original
+            continue
+        assert json.loads(path.with_name(path.name + ".before_energy_tiles").read_text()) == original
+        home, other = updated["data"]["config"]["views"]
+        assert home["header"]["card"]["content"] == "My edits\n"
+        assert home["sections"][0]["cards"] == tiles + [{"type": "clock"}]
+        assert other == original["data"]["config"]["views"][1]
+        path.write_text(json.dumps(original))
+        prepare["add_energy_summary"](Path(tmp), Path("dashboard.yaml"))
+        assert json.loads(path.read_text()) == original
 
 env = ImmutableSandboxedEnvironment(loader=FileSystemLoader("."))
 values, units = {}, {}
@@ -127,44 +151,55 @@ for section, period in zip(sections, ["today", "yesterday", "month"], strict=Tru
     values.update(zip(ids, ["0.25", "1.5", "0.02", "0"]))
     units.update(dict.fromkeys(ids[1:], "kWh"))
 
-    def render():
-        rows = template.render().strip().splitlines()
-        assert len(rows) == len(meters) + 3 and all(row.startswith("|") for row in rows)
-        return rows
+    tile = section["cards"][0]
+    assert tile["type"] == "tile" and tile["entity"] == "sensor.measured_energy_" + period
+    total = env.from_string(sensors["measured_energy_" + period]["state"])
 
-    assert render()[2:] == [
-        "| Washer | 1.500 | €0.375 |",
-        "| Christmas tree | 0.020 | €0.005 |",
-        "| Living room | 0.000 | €0.000 |",
-        "| **Total** | **1.520** | **€0.380** |",
-    ]
+    def render():
+        html = template.render().strip()
+        assert html.count("<tr>") == html.count("</tr>") == len(meters)
+        assert html.startswith('<table role="presentation"') and "</table>" in html
+        return html
+
+    html = render()
+    assert "Washer</b><br>1.500 kWh" in html and "€0.375" in html and "98.7%" in html
+    assert "Christmas tree</b><br>0.020 kWh" in html and "€0.005" in html and "1.3%" in html
+    assert "Living room</b><br>0.000 kWh" in html and "€0.000" in html
+    assert "mdi:circle-slice-8" in html and "mdi:circle-outline" in html
+    assert total.render().strip() == "€0.38 · 1.52 kWh"
     values[ids[0]] = "0.50"
-    assert "€0.760" in render()[-1]
+    assert "€0.76" in total.render() and "€0.750" in render()
     for missing in ("unknown", "unavailable", "0"):
         values[ids[0]] = missing
-        assert "€" not in "".join(render())
+        assert "€" not in render() + total.render()
     values[ids[0]] = "0.25"
     values[ids[3]] = "unknown"
-    assert render()[-1] == "| **Total (2/3)** | **1.520** | **€0.380** |"
+    assert "2 of 3 devices reporting" in render() and total.render().strip() == "€0.38 · 1.52 kWh (2/3)"
     values[ids[1]] = "unavailable"
-    assert render()[2] == "| Washer | — | — |"
-    assert render()[-1] == "| **Total (1/3)** | **0.020** | **€0.005** |"
+    html = render()
+    assert html.index("Christmas tree") < html.index("Washer</b><br>No reading")
+    assert "100.0%" in html and "1 of 3 devices reporting" in html
+    assert "0.02 kWh (1/3)" in total.render()
     values[ids[2]] = "unknown"
-    assert render()[-1] == "| **Total (0/3)** | **—** | **—** |"
+    assert "0 of 3 devices reporting" in render() and total.render().strip() == "No readings"
     values[ids[3]] = "0"
-    assert render()[-1] == "| **Total (1/3)** | **0.000** | **€0.000** |"
+    assert not re.search(r"\d+\.\d%", render()) and total.render().strip() == "€0.00 · 0.00 kWh (1/3)"
     values[ids[1]] = "1.5"
     meters.append({"name": "Appliance", "today": "sensor.appliance_daily", "month": "sensor.appliance_month"})
     values.update({"sensor.appliance_daily": "500", "sensor.appliance_month": "0.001"})
     units.update({"sensor.appliance_daily": "Wh", "sensor.appliance_month": "MWh"})
     expected = {"today": "0.500", "yesterday": "0.250", "month": "1.000"}
-    assert f"| Appliance | {expected[period]} |" in render()[-2]
+    assert f"Appliance</b><br>{expected[period]} kWh" in render()
     units[ids[1]] = "W"
-    assert "Total (2/4)" in render()[-1]
+    assert "2 of 4 devices reporting" in render() and "(2/4)" in total.render()
     units[ids[1]] = "kWh"
     meters.pop()
 
 values["sensor.washing_machine_energy_month"] = "8"
-overview = env.from_string(summary).render()
-assert "Today** 1.500 kWh · €0.375 (2/3)" in overview
-assert "This month** 8.000 kWh · €2.000 (2/3)" in overview
+today, month = [env.from_string(sensor["state"]) for sensor in (sensors["measured_energy_today"], sensors["measured_energy_month"])]
+assert today.render().strip() == "€0.38 · 1.50 kWh (2/3)"
+assert month.render().strip() == "€2.00 · 8.00 kWh (2/3)"
+values["input_number.electricity_rate"] = "unknown"
+assert month.render().strip() == "8.00 kWh (2/3)"
+values["sensor.washing_machine_energy_month"] = values["sensor.living_room_energy_month"] = "unknown"
+assert month.render().strip() == "No readings"

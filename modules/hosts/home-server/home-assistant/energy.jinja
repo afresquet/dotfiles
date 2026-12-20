@@ -1,19 +1,15 @@
 {% set meters = [
-  {'name': 'Washer', 'today': 'sensor.washing_machine_energy_today',
+  {'name': 'Washer', 'icon': 'mdi:washing-machine', 'today': 'sensor.washing_machine_energy_today',
    'yesterday': 'sensor.washing_machine_energy_yesterday', 'month': 'sensor.washing_machine_energy_month'},
-  {'name': 'Christmas tree', 'today': 'sensor.christmas_tree_energy_today',
+  {'name': 'Christmas tree', 'icon': 'mdi:pine-tree', 'today': 'sensor.christmas_tree_energy_today',
    'yesterday': 'sensor.christmas_tree_energy_yesterday', 'month': 'sensor.christmas_tree_energy_month'},
-  {'name': 'Living room', 'today': 'sensor.living_room_energy_today',
+  {'name': 'Living room', 'icon': 'mdi:power-plug', 'today': 'sensor.living_room_energy_today',
    'yesterday': 'sensor.living_room_energy_yesterday', 'month': 'sensor.living_room_energy_month'}
 ] %}
 
 {% macro energy(period, summary=false) -%}
   {% set rate = states('input_number.electricity_rate') | float(0) -%}
-  {% set ns = namespace(total=0, count=0) -%}
-  {% if not summary -%}
-| Device | kWh | Cost |
-|:---|---:|---:|
-{% endif -%}
+  {% set ns = namespace(total=0, count=0, rows=[]) -%}
   {% for meter in meters -%}
     {% set previous = period == 'yesterday' and 'yesterday' not in meter -%}
     {% set entity = meter.today if previous else meter[period] -%}
@@ -25,20 +21,38 @@
       {% set ns.total = ns.total + kwh -%}
     {% endif -%}
     {% if not summary -%}
-| {{ meter.name }} | {{ '%.3f' | format(kwh) if kwh is not none else '—' }} | {{ '€%.3f' | format(kwh * rate) if kwh is not none and rate > 0 else '—' }} |
-{% endif -%}
+      {% set ns.rows = ns.rows + [dict(meter=meter, kwh=kwh, rank=kwh if kwh is not none else -1)] -%}
+    {% endif -%}
   {% endfor -%}
   {% set coverage = ' (%d/%d)' | format(ns.count, meters | length) if ns.count < meters | length else '' -%}
-  {% set usage = '%.3f' | format(ns.total) if ns.count else '—' -%}
-  {% set cost = '€%.3f' | format(ns.total * rate) if ns.count and rate > 0 else '—' -%}
   {% if summary -%}
-    {{ usage ~ ' kWh' if ns.count else 'No readings' }}{{ ' · ' ~ cost if ns.count and rate > 0 else '' }}{{ coverage }}
+    {% if ns.count -%}
+      {{ '€%.2f · ' | format(ns.total * rate) if rate > 0 else '' }}{{ '%.2f kWh' | format(ns.total) }}{{ coverage }}
+    {%- else -%}
+      No readings
+    {%- endif %}
   {%- else -%}
-| **Total{{ coverage }}** | **{{ usage }}** | **{{ cost }}** |
+<table role="presentation" width="100%" cellspacing="8">
+{% for row in ns.rows | sort(attribute='rank', reverse=true) -%}
+<tr>
+<td width="32" valign="middle"><ha-icon icon="{{ row.meter.icon | default('mdi:flash') }}"></ha-icon></td>
+<td><b>{{ row.meter.name | e }}</b><br>{{ '%.3f kWh' | format(row.kwh) if row.kwh is not none else 'No reading' }}</td>
+<td align="right">
+{%- if row.kwh is not none -%}
+  {%- if rate > 0 -%}<b>€{{ '%.3f' | format(row.kwh * rate) }}</b>{%- endif -%}
+  {%- if ns.total > 0 -%}
+    {%- set share = row.kwh / ns.total -%}
+    {%- set slice = (share * 8) | round | int -%}
+    {{ '<br>' if rate > 0 else '' }}{{ '%.1f%%' | format(share * 100) }} <ha-icon icon="mdi:{{ 'circle-slice-' ~ slice if slice else 'circle-outline' }}"></ha-icon>
   {%- endif -%}
-{%- endmacro %}
+{%- else -%}—{%- endif -%}
+</td>
+</tr>
+{% endfor -%}
+</table>
 
-{% macro overview() -%}
-[Energy costs](/dashboard-energy-costs/electricity) · **Today** {{ energy('today', true) }}<br>
-**This month** {{ energy('month', true) }}
+{% if coverage -%}
+{{ ns.count }} of {{ meters | length }} devices reporting
+{% endif -%}
+  {%- endif -%}
 {%- endmacro %}

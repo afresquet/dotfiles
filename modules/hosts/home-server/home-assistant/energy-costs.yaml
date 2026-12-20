@@ -5,52 +5,63 @@ views:
     type: sections
     max_columns: 3
     header:
+      layout: responsive
+      badges_position: bottom
       card:
         type: markdown
         text_only: true
         content: |
           # Energy costs
           {% if states('input_number.electricity_rate') | float(0) > 0 %}
-          Estimates use the current rate for all periods. Fixed charges are excluded.
+          Estimated at your current rate, excluding fixed charges.
           {% else %}
-          Enter your electricity rate below to see estimated costs.
+          Tap the rate to add your price per kWh.
           {% endif %}
+    badges:
+      - type: entity
+        entity: input_number.electricity_rate
+        name: Rate
+        show_name: true
+        icon: mdi:cash
+        color: green
+        tap_action:
+          action: more-info
     sections:
       - type: grid
         cards:
-          - type: heading
-            heading: Today
-            icon: mdi:calendar-today
-          - type: markdown
+          - type: tile
+            entity: sensor.measured_energy_today
+            name: Today
+            icon: mdi:weather-sunny
+            color: amber
             grid_options: &wide
               columns: 12
               rows: auto
+          - type: markdown
+            grid_options: *wide
             content: |
               {% from 'energy.jinja' import energy %}{{ energy('today') }}
-          - type: entities
-            grid_options: *wide
-            entities:
-              - input_number.electricity_rate
       - type: grid
         cards:
-          - type: heading
-            heading: Yesterday
-            icon: mdi:calendar-arrow-left
+          - type: tile
+            entity: sensor.measured_energy_yesterday
+            name: Yesterday
+            icon: mdi:history
+            color: indigo
+            grid_options: *wide
           - type: markdown
             grid_options: *wide
             content: |
               {% from 'energy.jinja' import energy %}{{ energy('yesterday') }}
       - type: grid
         cards:
-          - type: heading
-            heading: This month
+          - type: tile
+            entity: sensor.measured_energy_month
+            name: This month
             icon: mdi:calendar-month-outline
+            color: teal
+            grid_options: *wide
           - type: markdown
             grid_options: *wide
             content: |
               {% from 'energy.jinja' import energy %}{{ energy('month') }}
-          - type: markdown
-            text_only: true
-            grid_options: *wide
-            content: |
-              Totals include available readings only. A count such as 2/3 means two of three devices reported usage.

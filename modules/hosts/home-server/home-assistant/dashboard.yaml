@@ -14,8 +14,6 @@ views:
         content: |
           # Good {{ 'morning' if now().hour < 12 else 'afternoon' if now().hour < 18 else 'evening' }}
           {{ now().strftime('%A, %d %B') }}
-
-          {% from 'energy.jinja' import overview %}{{ overview() }}
     badges:
       - type: entity
         entity: person.alvaro
@@ -30,6 +28,28 @@ views:
     sections:
       - type: grid
         cards:
+          - type: heading
+            heading: Energy costs
+            icon: mdi:lightning-bolt
+            tap_action: &costs
+              action: navigate
+              navigation_path: /dashboard-energy-costs/electricity
+          - type: tile
+            entity: sensor.measured_energy_today
+            name: Today
+            icon: mdi:weather-sunny
+            color: amber
+            vertical: true
+            tap_action: *costs
+            icon_tap_action: *costs
+          - type: tile
+            entity: sensor.measured_energy_month
+            name: This month
+            icon: mdi:calendar-month-outline
+            color: teal
+            vertical: true
+            tap_action: *costs
+            icon_tap_action: *costs
           - type: heading
             heading: Living room
             icon: mdi:sofa-outline

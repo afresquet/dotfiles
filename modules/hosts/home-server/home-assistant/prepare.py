@@ -5,6 +5,8 @@ from pathlib import Path
 import sys
 import tempfile
 
+import yaml
+
 
 def homekit_filter(entities, allowed):
     matches = {key: [] for key in allowed}
@@ -40,10 +42,10 @@ def retire_editor_copy(data):
 OVERVIEW = "{% from 'energy.jinja' import overview %}{{ overview() }}"
 
 
-def add_energy_summary(data):
+def add_energy_summary(data, recovery):
     storage = data / ".storage"
     dashboard = storage / "lovelace.dashboard_house"
-    backup = storage / "lovelace.dashboard_house.before_energy"
+    backup = storage / "lovelace.dashboard_house.before_energy_tiles"
     if storage.is_symlink() or dashboard.is_symlink() or not dashboard.is_file() or backup.exists():
         return
     doc = json.loads(dashboard.read_text())
@@ -53,9 +55,20 @@ def add_energy_summary(data):
         if view.get("path") != "home":
             continue
         card = view.get("header", {}).get("card", {})
-        if card.get("type") != "markdown" or OVERVIEW in card["content"]:
+        content = card.get("content", "")
+        if (storage / "lovelace.dashboard_house.before_energy").exists() and OVERVIEW not in content:
             return
-        card["content"] = card["content"].rstrip() + "\n\n" + OVERVIEW + "\n"
+        if view.get("type") != "sections" or not view.get("sections"):
+            return
+        cards = view["sections"][0]["cards"]
+        defaults = yaml.safe_load(recovery.read_text())["views"][0]["sections"][0]["cards"]
+        tiles = defaults[:3]
+        if any(c.get("entity") in {t["entity"] for t in tiles[1:]}
+               for section in view["sections"] for c in section.get("cards", [])):
+            return
+        if OVERVIEW in content:
+            card["content"] = content.replace(OVERVIEW, "").rstrip() + "\n"
+        cards[:0] = tiles
         # Keep the original inode as a backup and a marker so deleting the summary sticks.
         with tempfile.NamedTemporaryFile(dir=storage, mode="w", delete=False) as f:
             tmp = Path(f.name)
@@ -70,10 +83,10 @@ def add_energy_summary(data):
 
 
 if __name__ == "__main__":
-    data, allowlist = map(Path, sys.argv[1:])
+    data, allowlist, recovery = map(Path, sys.argv[1:])
     retire_editor_copy(data)
     try:
-        add_energy_summary(data)
+        add_energy_summary(data, recovery)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         print("Could not add energy totals to Our home", file=sys.stderr)
     try:
