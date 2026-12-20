@@ -256,6 +256,7 @@ in
           base
           auto-upgrade
           agent-telegram
+          tailscale
         ];
 
         home.username = self.nixosConfigurations.Home-Server.config.system.primaryUser;

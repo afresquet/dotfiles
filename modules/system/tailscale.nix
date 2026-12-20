@@ -1,4 +1,9 @@
-{ inputs, config, ... }:
+{
+  inputs,
+  self,
+  config,
+  ...
+}:
 let
   inherit (config) meta;
   upFlags = [ "--ssh" ];
@@ -6,8 +11,14 @@ in
 {
   flake.modules.nixos.tailscale =
     { lib, config, ... }:
+    let
+      flags = upFlags ++ [ "--operator=${config.system.primaryUser}" ];
+    in
     {
-      imports = [ inputs.agenix.nixosModules.default ];
+      imports = [
+        inputs.agenix.nixosModules.default
+        self.modules.nixos.primary-user
+      ];
 
       options.tailscale.authKey = lib.mkOption {
         type = lib.types.path;
@@ -26,12 +37,79 @@ in
           enable = true;
           openFirewall = true;
           authKeyFile = config.age.secrets.tailscale-auth.path;
-          extraUpFlags = upFlags;
-          extraSetFlags = upFlags;
+          extraUpFlags = flags;
+          extraSetFlags = flags;
         };
+
+        # Upstream's oneshot has no RemainAfterExit, so switch-to-configuration
+        # skips it on extraSetFlags changes until the next reboot.
+        systemd.services.tailscaled-set.serviceConfig.RemainAfterExit = true;
 
         # When another resolver owns resolv.conf, tailscaled can't install the search suffix.
         networking.search = [ meta.tailnet ];
+      };
+    };
+
+  flake.modules.homeManager.tailscale =
+    {
+      lib,
+      config,
+      pkgs,
+      ...
+    }:
+    let
+      cfg = config.taildrop;
+      graphical = cfg.openLinks || cfg.notify;
+      target = if graphical then "graphical-session.target" else "default.target";
+
+      receiver = pkgs.writeShellApplication {
+        name = "taildrop-receive";
+        runtimeInputs =
+          with pkgs;
+          [
+            coreutils
+            tailscale
+          ]
+          ++ lib.optionals cfg.openLinks [
+            gnused
+            xdg-utils
+          ]
+          ++ lib.optional cfg.notify libnotify;
+        runtimeEnv = {
+          TAILDROP_OPEN_LINKS = if cfg.openLinks then "1" else "0";
+          TAILDROP_NOTIFY = if cfg.notify then "1" else "0";
+        };
+        text = builtins.readFile ./taildrop-receive.sh;
+      };
+    in
+    {
+      options.taildrop = {
+        openLinks = lib.mkEnableOption "opening single-URL Taildrop files in the browser";
+        notify = lib.mkEnableOption "desktop notifications when Taildrop receives a file";
+      };
+
+      config = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
+        home.packages = [ receiver ];
+
+        systemd.user.services.taildrop-receive = {
+          Unit = {
+            Description =
+              if cfg.openLinks then
+                "Receive Taildrop files into Downloads and open shared links"
+              else
+                "Receive Taildrop files into Downloads";
+          }
+          // lib.optionalAttrs graphical {
+            PartOf = [ target ];
+            After = [ target ];
+          };
+          Service = {
+            ExecStart = lib.getExe receiver;
+            Restart = "always";
+            RestartSec = 5;
+          };
+          Install.WantedBy = [ target ];
+        };
       };
     };
 

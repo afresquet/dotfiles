@@ -147,6 +147,7 @@ in
         rofi
         swaync
         swayosd
+        tailscale
         telegram-desktop
         waybar
         wlogout
@@ -159,6 +160,11 @@ in
       ];
 
       autoUpgrade.notify = true;
+
+      taildrop = {
+        openLinks = true;
+        notify = true;
+      };
 
       home.sessionVariables = {
         TERMINAL = lib.getExe config.programs.ghostty.package;

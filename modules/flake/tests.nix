@@ -87,6 +87,37 @@
         upgrade-pending-tests = test "upgrade-pending-tests" [ ] ''
           bash ${../../tests/upgrade.sh} ${lib.getExe self'.packages.upgrade-pending}
         '';
+        taildrop-tests =
+          let
+            laptop = self.nixosConfigurations.Alvaro-Laptop.config;
+            desktop = self.nixosConfigurations.Alvaro-Desktop.config;
+            pi = self.nixosConfigurations.Home-Server.config;
+            laptopHome = self.homeConfigurations."afresquet@Alvaro-Laptop".config;
+            desktopHome = self.homeConfigurations."afresquet@Alvaro-Desktop".config;
+            piHome = self.homeConfigurations."pi@Home-Server".config;
+          in
+          assert lib.elem "--operator=afresquet" laptop.services.tailscale.extraUpFlags;
+          assert lib.elem "--operator=afresquet" laptop.services.tailscale.extraSetFlags;
+          assert laptop.systemd.services.tailscaled-set.serviceConfig.RemainAfterExit;
+          assert lib.elem "--operator=afresquet" desktop.services.tailscale.extraUpFlags;
+          assert lib.elem "--operator=afresquet" desktop.services.tailscale.extraSetFlags;
+          assert desktop.systemd.services.tailscaled-set.serviceConfig.RemainAfterExit;
+          assert lib.elem "--operator=pi" pi.services.tailscale.extraUpFlags;
+          assert lib.elem "--operator=pi" pi.services.tailscale.extraSetFlags;
+          assert pi.systemd.services.tailscaled-set.serviceConfig.RemainAfterExit;
+          assert laptopHome.taildrop.openLinks && laptopHome.taildrop.notify;
+          assert
+            laptopHome.systemd.user.services.taildrop-receive.Install.WantedBy
+            == [ "graphical-session.target" ];
+          assert desktopHome.taildrop.openLinks && desktopHome.taildrop.notify;
+          assert
+            desktopHome.systemd.user.services.taildrop-receive.Install.WantedBy
+            == [ "graphical-session.target" ];
+          assert !piHome.taildrop.openLinks && !piHome.taildrop.notify;
+          assert piHome.systemd.user.services.taildrop-receive.Install.WantedBy == [ "default.target" ];
+          test "taildrop-tests" [ ] ''
+            bash ${../../tests/taildrop.sh} ${../system/taildrop-receive.sh}
+          '';
         monitoring-tests = test "monitoring-tests" [ pkgs.prometheus.cli ] ''
           promtool check config --syntax-only ${json "prometheus.yml" monitoring.scrapeConfig}
           promtool check rules ${
