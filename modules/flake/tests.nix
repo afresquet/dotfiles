@@ -30,6 +30,35 @@
     in
     {
       checks = {
+        livesync-tests =
+          let
+            home = self.homeConfigurations."afresquet@Alvaros-Mac-mini".config;
+            agent = home.launchd.agents.livesync.config;
+            args = agent.ProgramArguments;
+            guard = lib.replaceStrings [ "/bin/wait4path" ] [ "test -x" ] (builtins.elemAt args 2);
+          in
+          assert !(home.launchd.agents ? obsidian);
+          assert agent.KeepAlive && agent.RunAtLoad && agent.Umask == 63;
+          assert
+            lib.drop 5 args == [
+              "--vault"
+              "${home.home.homeDirectory}/Obsidian/Alvaro"
+              "--settings"
+              "${home.home.homeDirectory}/Library/Application Support/LiveSync/settings.json"
+              "daemon"
+            ];
+          test "livesync-tests" [ ] ''
+            start() {
+              sh -c ${lib.escapeShellArg guard} "${pkgs.coreutils}/bin/echo" db --vault "my vault" --settings settings daemon
+            }
+            mkdir db
+            echo '{}' > settings
+            if start; then exit 1; fi
+            mkdir -p "my vault/.obsidian"
+            start
+            : > settings
+            if start; then exit 1; fi
+          '';
         home-assistant-tests =
           let
             pi = self.nixosConfigurations.Home-Server.config;

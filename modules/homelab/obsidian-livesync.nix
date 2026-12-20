@@ -93,41 +93,62 @@
       };
     };
 
-  # LiveSync needs the Obsidian app running in a login session. Configure the
-  # plugin manually so CouchDB credentials stay out of the store.
+  perSystem = { pkgs, ... }: {
+    packages.livesync-cli = pkgs.buildNpmPackage {
+      pname = "livesync-cli";
+      version = "1.0.57";
+      src = pkgs.fetchurl {
+        url = "https://codeload.github.com/vrtmrz/obsidian-livesync/tar.gz/refs/tags/1.0.57";
+        name = "livesync.tar.gz";
+        hash = "sha256-+W0FOZ1pNsMk1oRu0mLjp10ocS82azN6/PFHOC7Myv4=";
+      };
+      npmDepsHash = "sha256-v8ubgF4AXPn/zIYnMoDzG2ZvYyYxiNHPGrBiutp0POg=";
+      nodejs = pkgs.nodejs_24;
+      npmBuildFlags = [ "--workspace=self-hosted-livesync-cli" ];
+      nativeBuildInputs = [ pkgs.makeWrapper ];
+      installPhase = ''
+        mkdir -p "$out/lib" "$out/bin"
+        npm prune --omit=dev --ignore-scripts --offline --workspace=self-hosted-livesync-cli
+        unlink node_modules/self-hosted-livesync-cli
+        for link in node_modules/webpeer node_modules/livesync-webapp; do
+          if test -L "$link"; then unlink "$link"; fi
+        done
+        cp -R src/apps/cli/dist node_modules "$out/lib/"
+        makeWrapper ${inputs.nixpkgs.lib.getExe pkgs.nodejs_24} "$out/bin/livesync-cli" --add-flags "$out/lib/dist/index.cjs"
+      '';
+    };
+  };
+
+  # Seed the private database and encrypted settings outside the Nix store
+  # before activation. Never scan an absent vault as mass deletions.
   flake.modules.homeManager.obsidian-livesync =
+    { config, pkgs, ... }:
+    let
+      home = config.home.homeDirectory;
+      state = "${home}/Library/Application Support/LiveSync";
+    in
     {
-      lib,
-      config,
-      pkgs,
-      ...
-    }:
-    {
-      imports = [ self.modules.homeManager.obsidian ];
-
-      config = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
-        launchd.agents.obsidian = {
-          enable = true;
-          config = {
-            ProgramArguments = [
-              "/bin/sh"
-              "-c"
-              ''/bin/wait4path "$0" && exec "$0" "$@"''
-              "${config.programs.obsidian.package}/Applications/Obsidian.app/Contents/MacOS/Obsidian"
-            ];
-            KeepAlive = true;
-            RunAtLoad = true;
-            ThrottleInterval = 60;
-            ProcessType = "Interactive";
-            LimitLoadToSessionType = "Aqua";
-            StandardOutPath = "${config.home.homeDirectory}/Library/Logs/obsidian.log";
-            StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/obsidian.log";
-          };
+      launchd.agents.livesync = {
+        enable = true;
+        config = {
+          ProgramArguments = [
+            "/bin/sh"
+            "-c"
+            ''/bin/wait4path "$0" && test -d "$1" && test -d "$3/.obsidian" && test -s "$5" && exec "$0" "$@"''
+            "${self.packages.${pkgs.stdenv.hostPlatform.system}.livesync-cli}/bin/livesync-cli"
+            "${state}/db"
+            "--vault"
+            "${home}/Obsidian/Alvaro"
+            "--settings"
+            "${state}/settings.json"
+            "daemon"
+          ];
+          KeepAlive = true;
+          RunAtLoad = true;
+          ThrottleInterval = 60;
+          Umask = 63;
+          StandardErrorPath = "${state}/daemon.log";
         };
-
-        # With no window in front, App Nap throttles the app's timers and
-        # LiveSync's replication falls behind.
-        targets.darwin.defaults."md.obsidian".NSAppSleepDisabled = true;
       };
     };
 }
