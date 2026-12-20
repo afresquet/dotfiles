@@ -34,17 +34,55 @@ with tempfile.TemporaryDirectory() as tmp:
 
 package = yaml.safe_load(Path("laundry-done.yaml").read_text())
 laundry = package["automation"][0]
-start, = laundry["triggers"]
-_, cancel, wait, pending, reminders, acknowledge = laundry["actions"]
-finish, = wait["wait_for_trigger"]
+change, startup, reload_event = laundry["triggers"]
+recover, people, active, idle, eligible, pending, finished, reminders, acknowledge = laundry["actions"]
 assert laundry["mode"] == "restart"
-assert start["trigger"] == finish["trigger"] == "numeric_state"
-assert start["entity_id"] == finish["entity_id"] == "sensor.washing_machine_current"
-assert start["above"] == finish["below"] == 0.05
-assert start["for"] == finish["for"] == {"minutes": 1}
+sensor, = package["template"][0]["binary_sensor"]
+assert change["entity_id"] == "binary_sensor." + sensor["name"].lower().replace(" ", "_")
+assert change["trigger"] == "state" and change["to"] == ["on", "off"]
+assert startup == {"trigger": "homeassistant", "event": "start", "id": "recover"}
+assert reload_event == {"trigger": "event", "event_type": "automation_reloaded", "id": "recover"}
+assert recover == {"if": "{{ trigger.id == 'recover' }}", "then": [{"delay": {"minutes": 1}}]}
+assert change["for"] == {"minutes": 1}
+on, = active["if"]
+assert on == {"condition": "state", "entity_id": change["entity_id"], "state": "on", "for": change["for"]}
+assert idle == dict(on, state="off")
+started, cancel, stop = active["then"]
+assert "stop" in stop
 
+running = "input_boolean.laundry_running"
 flag = "input_boolean.laundry_reminders_pending"
-assert "laundry_reminders_pending" in package["input_boolean"]
+for helper in (running, flag):
+    assert "initial" not in package["input_boolean"][helper.split(".")[1]]
+assert started == {"action": "input_boolean.turn_on", "target": {"entity_id": running}}
+assert finished == {"action": "input_boolean.turn_off", "target": {"entity_id": running}}
+
+env = ImmutableSandboxedEnvironment()
+current = env.from_string(sensor["state"])
+guard = env.from_string(eligible["value_template"])
+assert eligible["condition"] == "template"
+
+
+def reading(value):
+    return current.render(states={"sensor.washing_machine_current": value}.__getitem__).strip()
+
+
+assert all(reading(v) == "True" for v in ("0.06", "0.08", "0.29", "4.99"))
+assert all(reading(v) == "False" for v in ("0", "0.04"))
+assert all(reading(v) == "None" for v in ("unknown", "unavailable", "0.05"))
+
+
+def should_remind(was_running, was_pending):
+    restored = {running: was_running, flag: was_pending}
+    return guard.render(is_state=lambda entity, state: restored[entity] == state).strip() == "True"
+
+
+# Idle after a restart must notify for a previously active load or resume a
+# pending reminder, but never invent a cycle for an idle machine.
+assert should_remind("on", "off")
+assert should_remind("off", "on")
+assert not should_remind("off", "off")
+assert not should_remind("unavailable", "unknown")
 assert cancel["if"] == [{"condition": "state", "entity_id": flag, "state": "on"}]
 assert pending == {"action": "input_boolean.turn_on", "target": {"entity_id": flag}}
 assert cancel["then"] == acknowledge["sequence"]
