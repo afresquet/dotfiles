@@ -103,6 +103,9 @@ in
             )
           ];
 
+          # Sonos speakers send event callbacks to Home Assistant on the wired LAN.
+          networking.firewall.interfaces.end0.allowedTCPPorts = [ 1400 ];
+
           # Let Pi-hole handle MagicDNS forwarding without NetworkManager replacing the resolver.
           networking.networkmanager.dns = "none";
           networking.nameservers = [ "127.0.0.1" ];

@@ -108,6 +108,14 @@ URL: `https://home-assistant.home.afresquet.com/`
 
    (HA is the container-based service in this stack; everything else is native.)
 
+### Sonos
+
+Speakers send event updates back to HA on TCP port 1400 via the Pi's wired
+interface (`end0`). If HA has fallen back to polling, reload Sonos under
+**Settings → Devices & services** after applying the firewall change.
+Check for a listener with `ss -ltn 'sport = :1400'` and confirm that changing
+the volume in the Sonos app updates HA promptly.
+
 ### Dashboard and HomeKit
 
 **Our home** lives in HA storage. Edit it in the app. No UI data is

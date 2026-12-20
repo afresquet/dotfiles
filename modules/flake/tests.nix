@@ -34,10 +34,15 @@
           let
             pi = self.nixosConfigurations.Home-Server.config;
             ha = pi.virtualisation.oci-containers.containers.home-assistant;
+            inherit (pi.networking) firewall;
           in
           assert !(pi.systemd.timers ? home-assistant-sync);
           assert !(pi.systemd.services ? home-assistant-hacs-install);
           assert !(lib.any (lib.hasInfix "/dotfiles/") ha.volumes);
+          assert lib.elem "--network=host" ha.extraOptions;
+          assert lib.elem 1400 firewall.interfaces.end0.allowedTCPPorts;
+          assert !(lib.elem 1400 firewall.allowedTCPPorts);
+          assert !(lib.any (range: range.from <= 1400 && range.to >= 1400) firewall.allowedTCPPortRanges);
           assert pi.home-assistant-container.packages ? homekit;
           assert pi.home-assistant-container.packages ? electricity;
           assert lib.any (lib.hasSuffix ":/config/energy-costs.yaml:ro") ha.volumes;
