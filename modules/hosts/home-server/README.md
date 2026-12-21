@@ -97,6 +97,21 @@ URL: `https://home-assistant.home.afresquet.com/`
    X-Forwarded-For** and add `127.0.0.1` to **Trusted proxies** for Caddy.
    Confirm the settings and verify access through the HTTPS URL above.
 
+### Presence
+
+Configure the three Private BLE Device trackers in HA. Keep their keys in HA.
+Install Bermuda BLE Trilateration through Marketplace and add the integration.
+Keep its 30-second tracker timeout. In **Settings → People**, use only `device_tracker.alvaro_ble_presence` for Alvaro
+and only `device_tracker.irynas_iphone_ble_bermuda_tracker` for Iryna. The combined tracker
+requires both Alvaro's phone and watch at home. Either one reporting away
+is enough to mark him away. Shared automations wait three minutes after
+both people leave.
+
+The first switch with all three Bermuda trackers enabled migrates the
+original app or native BLE assignments. It backs up the profiles in
+`.storage/person.before_bermuda` and preserves subsequent edits in HA.
+The earlier `.storage/person.before_ble` backup remains intact.
+
 ### Sonos
 
 Speakers send event updates back to HA on TCP port 1400 via the Pi's wired

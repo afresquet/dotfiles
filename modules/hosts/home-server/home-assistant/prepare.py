@@ -42,18 +42,45 @@ def retire_editor_copy(data):
 OVERVIEW = "{% from 'energy.jinja' import overview %}{{ overview() }}"
 
 
-def save_dashboard(doc, dashboard, backup):
-    storage = dashboard.parent
+def save_storage(doc, path, backup):
+    storage = path.parent
     # Keep the original inode as a backup and a marker so later UI edits stick.
     with tempfile.NamedTemporaryFile(dir=storage, mode="w", delete=False) as f:
         tmp = Path(f.name)
         try:
             json.dump(doc, f, ensure_ascii=False, indent=2)
             f.flush()
-            backup.hardlink_to(dashboard)
-            tmp.replace(dashboard)
+            backup.hardlink_to(path)
+            tmp.replace(path)
         finally:
             tmp.unlink(missing_ok=True)
+
+
+def use_bermuda_presence(data, entities):
+    storage = data / ".storage"
+    path = storage / "person"
+    backup = storage / "person.before_bermuda"
+    if storage.is_symlink() or path.is_symlink() or not path.is_file() or backup.exists():
+        return
+    doc = json.loads(path.read_text())
+    if doc.get("key") != "person" or doc.get("version") != 2:
+        return
+    people = {item["id"]: item for item in doc["data"]["items"]}
+    combined = "device_tracker.alvaro_ble_presence"
+    if (storage / "person.before_ble").exists():
+        expected = {"alvaro": combined, "iryna": "device_tracker.irynas_iphone_ble"}
+    else:
+        expected = {"alvaro": "device_tracker.alvaros_iphone", "iryna": "device_tracker.irynas_iphone"}
+    if any(people.get(key, {}).get("device_trackers") != [old] for key, old in expected.items()):
+        return
+    enabled = {e["entity_id"] for e in entities if e["platform"] == "bermuda" and not e.get("disabled_by")}
+    iryna = "device_tracker.irynas_iphone_ble_bermuda_tracker"
+    if not {"device_tracker.alvaros_iphone_ble_bermuda_tracker",
+            "device_tracker.alvaros_apple_watch_ble_bermuda_tracker", iryna} <= enabled:
+        return
+    people["alvaro"]["device_trackers"] = [combined]
+    people["iryna"]["device_trackers"] = [iryna]
+    save_storage(doc, path, backup)
 
 
 def fix_resume_visibility(data):
@@ -73,7 +100,7 @@ def fix_resume_visibility(data):
                 for rule in card.get("visibility", []):
                     if rule == {"condition": "state", "entity": "sensor.duneweaverpro_state", "state": "Hold"}:
                         rule["state"] = ["Hold", "Hold:0"]
-                        save_dashboard(doc, dashboard, backup)
+                        save_storage(doc, dashboard, backup)
                         return
 
 
@@ -104,7 +131,7 @@ def add_energy_summary(data, recovery):
         if OVERVIEW in content:
             card["content"] = content.replace(OVERVIEW, "").rstrip() + "\n"
         cards[:0] = tiles
-        save_dashboard(doc, dashboard, backup)
+        save_storage(doc, dashboard, backup)
         return
 
 
@@ -125,4 +152,9 @@ if __name__ == "__main__":
     except (OSError, ValueError, KeyError, TypeError):
         print("Cannot resolve HomeKit list, excluding all entities", file=sys.stderr)
         result = {"exclude_entity_globs": ["*.*"]}
+    else:
+        try:
+            use_bermuda_presence(data, registry["data"]["entities"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            print("Could not switch presence trackers to Bluetooth", file=sys.stderr)
     print(json.dumps(result))

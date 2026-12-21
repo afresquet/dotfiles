@@ -163,7 +163,69 @@ def load_package(name):
     return yaml.safe_load(Path(name + ".yaml").read_text())
 
 
-household, = load_package("presence")["template"][0]["binary_sensor"]
+combined, shared = load_package("presence")["template"]
+tracker, = combined["device_tracker"]
+phone = "device_tracker.alvaros_iphone_ble_bermuda_tracker"
+watch = "device_tracker.alvaros_apple_watch_ble_bermuda_tracker"
+iryna = "device_tracker.irynas_iphone_ble_bermuda_tracker"
+locations = ("home", "not_home", "unavailable", "unknown")
+for first in locations:
+    for second in locations:
+        ctx = entities({phone: first, watch: second})
+        available = check(tracker["availability"], **ctx)
+        zones = literal_eval(render_template(tracker["in_zones"], **ctx))
+        if "not_home" in (first, second):
+            assert available and zones == []
+        elif first == second == "home":
+            assert available and zones == ["zone.home"]
+        else:
+            assert not available
+
+
+def test_presence_migration(native):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / ".storage/person"
+        path.parent.mkdir()
+        original = {"version": 2, "key": "person", "data": {"items": [
+            {"id": "alvaro", "device_trackers": ["device_tracker.alvaros_iphone"], "user_id": "keep"},
+            {"id": "iryna", "device_trackers": ["device_tracker.irynas_iphone"], "picture": "keep"},
+            {"id": "guest", "device_trackers": []},
+        ]}}
+        previous = path.with_name("person.before_ble")
+        if native:
+            previous.write_text(json.dumps(original))
+            original["data"]["items"][0]["device_trackers"] = ["device_tracker.alvaro_ble_presence"]
+            original["data"]["items"][1]["device_trackers"] = ["device_tracker.irynas_iphone_ble"]
+        path.write_text(json.dumps(original))
+        switch = prepare["use_bermuda_presence"]
+        registry = [{"entity_id": name, "platform": "bermuda"} for name in (phone, watch, iryna)]
+        for missing in range(3):
+            switch(Path(tmp), [dict(e, disabled_by="user" if i == missing else None) for i, e in enumerate(registry)])
+            assert json.loads(path.read_text()) == original
+        custom = json.loads(path.read_text())
+        custom["data"]["items"][0]["device_trackers"].append("device_tracker.extra")
+        path.write_text(json.dumps(custom))
+        switch(Path(tmp), registry)
+        assert json.loads(path.read_text()) == custom
+        path.write_text(json.dumps(original))
+        switch(Path(tmp), registry)
+        assert json.loads(path.with_name("person.before_bermuda").read_text()) == original
+        if native:
+            assert json.loads(previous.read_text())["data"]["items"][0]["device_trackers"] == ["device_tracker.alvaros_iphone"]
+        people = original["data"]["items"]
+        assert json.loads(path.read_text())["data"]["items"] == [
+            dict(people[0], device_trackers=["device_tracker." + tracker["name"].lower().replace(" ", "_")]),
+            dict(people[1], device_trackers=[iryna]), people[2],
+        ]
+        path.write_text(json.dumps(original))
+        switch(Path(tmp), registry)
+        assert json.loads(path.read_text()) == original
+
+
+test_presence_migration(native=False)
+test_presence_migration(native=True)
+
+household, = shared["binary_sensor"]
 assert household["delay_off"] == {"minutes": 3}
 for first, second, result in [("home", "home", "True"), ("not_home", "home", "True"),
                               ("home", "unavailable", "True"), ("unknown", "not_home", "None"),
