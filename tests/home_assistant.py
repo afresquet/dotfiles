@@ -348,11 +348,11 @@ for button, event in zip(prompt["repeat"]["sequence"][0]["data"]["data"]["action
 
 source = Path("dashboard.yaml").read_text()
 views = yaml.safe_load(source)["views"]
-assert [v["path"] for v in views] == ["home", "media", "care"]
+assert [v["path"] for v in views] == ["home", "media", "care", "indoor-camera"]
 paths = {"/dashboard-house/" + v["path"] for v in views}
 assert set(re.findall(r"navigation_path: (.+)", source)) <= paths | {"/dashboard-energy-costs/electricity"}
 assert "switch.living_room" not in source and "switch.washing_machine" not in source
-cards = [c for v in views for s in v["sections"] for c in s["cards"]]
+cards = [c for v in views for s in v.get("sections", []) for c in s["cards"]]
 resume, = [c for c in cards if c.get("entity") == "button.duneweaverpro_resume"]
 assert resume["visibility"][0]["state"] == ["Hold", "Hold:0"]
 with tempfile.TemporaryDirectory() as tmp:
@@ -371,6 +371,138 @@ with tempfile.TemporaryDirectory() as tmp:
     path.write_text(json.dumps(original))
     prepare["fix_resume_visibility"](Path(tmp))
     assert json.loads(path.read_text()) == original
+
+def check_camera(section, detail, entity, preview):
+    heading, feed = section["cards"]
+    assert heading["heading"] == "Indoor camera"
+    assert feed["type"] == "picture-entity" and feed["camera_view"] == "live" and feed["entity"] == preview
+    assert feed["tap_action"] == {"action": "navigate", "navigation_path": "/dashboard-house/indoor-camera"}
+    assert detail["path"] == "indoor-camera" and detail["subview"] is True
+    assert detail["back_path"] == "/dashboard-house/home" and detail["type"] == "panel"
+    stack, = detail["cards"]
+    assert stack["type"] == "vertical-stack"
+    live, grid = stack["cards"]
+    assert live["type"] == "picture-entity" and live["entity"] == entity and live["camera_view"] == "live"
+    assert grid["type"] == "grid" and grid["columns"] == 5 and not grid["square"]
+    assert [button["name"] for button in grid["cards"]] == ["Left", "Up", "Stop", "Down", "Right"]
+    for button in grid["cards"]:
+        action = button["tap_action"]
+        assert action["action"] == "perform-action" and action["perform_action"] == "onvif.ptz"
+        assert action["target"] == {"entity_id": entity}
+        name = button["name"]
+        if name == "Stop":
+            assert action["data"] == {"move_mode": "Stop"}
+        else:
+            axis = "pan" if name in ("Left", "Right") else "tilt"
+            assert action["data"] == {
+                axis: name.upper(), "move_mode": "ContinuousMove", "continuous_duration": 0.3, "speed": 0.5
+            }
+
+
+assert "onvif.ptz" not in json.dumps(views[0])
+check_camera(views[0]["sections"][-1], views[-1], "camera.dining_room_eufy_indoor_cam_2k_pan_tilt_profile_0",
+             "camera.eufy_indoor_profile_1")
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / ".storage/lovelace.dashboard_house"
+    path.parent.mkdir()
+    previous = path.with_name(path.name + ".before_indoor_camera")
+    interim = path.with_name(path.name + ".before_indoor_camera_preview")
+    backup = path.with_name(path.name + ".before_indoor_camera_subview")
+    eufy = {"platform": "onvif", "entity_id": "camera.renamed", "unique_id": "eufy-main", "device_id": "indoor"}
+    sub = dict(eufy, entity_id="camera.small", unique_id="eufy-sub")
+    unrelated = dict(eufy, entity_id="camera.profile_0", unique_id="another-main")
+    fingerprints = [hashlib.sha256(key).hexdigest() for key in (b"onvif.camera.eufy-main", b"onvif.camera.eufy-sub")]
+
+    def migrate(entities):
+        prepare["add_indoor_camera"](Path(tmp), Path("dashboard.yaml"), entities, fingerprints)
+
+    def unchanged(registry):
+        before = path.read_bytes()
+        migrate(registry)
+        assert not backup.exists() and path.read_bytes() == before
+
+    custom = {"type": "grid", "cards": [{"type": "picture-entity", "entity": "camera.profile_0"}]}
+    home = {"path": "home", "title": "Custom", "type": "sections", "sections": [custom]}
+    original = {"version": 1, "key": path.name, "data": {"config": {"views": [{"path": "other"}, home]}}}
+    path.write_text(json.dumps(original))
+    valid = [sub, unrelated, eufy]
+    invalid = [[], [unrelated], [eufy, dict(sub, device_id="other")], [eufy, dict(sub, entity_id="camera.renamed")]]
+    for profile, other in ((eufy, sub), (sub, eufy)):
+        invalid.extend([[other, unrelated], [other, dict(profile, disabled_by="integration")],
+                        [other, profile, dict(profile, entity_id="camera.duplicate")],
+                        [other, dict(profile, platform="generic")]])
+    for registry in invalid:
+        unchanged(registry)
+    migrate(valid)
+    updated = json.loads(path.read_text())
+    assert json.loads(backup.read_text()) == original
+    backup.unlink()
+    unchanged(valid)
+    saved_views = updated["data"]["config"]["views"]
+    detail = saved_views.pop()
+    section = saved_views[1]["sections"].pop()
+    check_camera(section, detail, "camera.renamed", "camera.small")
+    assert updated == original
+    path.write_text(json.dumps(original))
+    previous.write_bytes(path.read_bytes())
+    unchanged(valid)
+    interim.write_bytes(path.read_bytes())
+    unchanged(valid)
+    interim.unlink()
+
+    heading, feed = section["cards"]
+    grid = detail["cards"][0]["cards"][1]
+    heading["heading"] = "Custom heading"
+    grid["cards"][0]["tap_action"]["data"]["speed"] = 0.2
+    feed.update(entity="camera.renamed", name="Custom feed", tap_action={"action": "more-info"})
+    home["sections"].insert(0, section)
+    section["cards"].append({"type": "clock"})
+    path.write_text(json.dumps(original))
+    unchanged(valid)  # Removed controls.
+    section["cards"].append(grid)
+    for duplicate in (feed, grid):
+        section["cards"].append(duplicate)
+        path.write_text(json.dumps(original))
+        unchanged(valid)
+        section["cards"].pop()
+    saved_views = original["data"]["config"]["views"]
+    saved_views.append({"path": "indoor-camera", "title": "Custom"})
+    path.write_text(json.dumps(original))
+    unchanged(valid)
+    saved_views.pop()
+    feed["tap_action"] = {"action": "none"}
+    path.write_text(json.dumps(original))
+    unchanged(valid)
+
+    for old_entity, tap in (("camera.renamed", {"action": "more-info"}),
+                            ("camera.small", {"action": "more-info", "entity": "camera.renamed"})):
+        feed.update(entity=old_entity, tap_action=tap)
+        path.write_text(json.dumps(original))
+        if old_entity == "camera.small":
+            interim.write_bytes(path.read_bytes())
+        for registry in invalid:
+            unchanged(registry)
+        before = path.read_bytes()
+        migrate(valid)
+        assert backup.read_bytes() == before
+        result = json.loads(path.read_text())
+        migrated = result["data"]["config"]["views"].pop()
+        assert migrated == detail
+        assert path.read_text().count("onvif.ptz") == 5
+        assert "onvif.ptz" not in json.dumps(result)
+        expected = json.loads(before)
+        expected_cards = expected["data"]["config"]["views"][1]["sections"][0]["cards"]
+        expected_cards.pop()
+        expected_cards[1].update(entity="camera.small", tap_action={
+            "action": "navigate", "navigation_path": "/dashboard-house/indoor-camera"})
+        assert result == expected
+        path.write_bytes(before)
+        migrate(valid)
+        assert path.read_bytes() == backup.read_bytes() == before
+        backup.unlink()
+    assert interim.read_bytes() == before
+    home["sections"].pop(0)
+    assert json.loads(previous.read_text()) == original
 
 controls = [c for c in cards if any(f["type"] == "vacuum-commands" for f in c.get("features", []))]
 assert len(controls) == 1

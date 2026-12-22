@@ -8,12 +8,16 @@ import tempfile
 import yaml
 
 
+def entity_fingerprint(entity):
+    domain = entity["entity_id"].partition(".")[0]
+    key = f"{entity['platform']}.{domain}.{entity['unique_id']}"
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
 def homekit_filter(entities, allowed):
     matches = {key: [] for key in allowed}
     for entity in entities:
-        domain = entity["entity_id"].partition(".")[0]
-        key = f"{entity['platform']}.{domain}.{entity['unique_id']}"
-        fingerprint = hashlib.sha256(key.encode()).hexdigest()
+        fingerprint = entity_fingerprint(entity)
         if fingerprint in matches:
             matches[fingerprint].append(entity)
 
@@ -104,23 +108,30 @@ def fix_resume_visibility(data):
                         return
 
 
-def add_energy_summary(data, recovery):
+def update_home(data, marker, edit):
     storage = data / ".storage"
     dashboard = storage / "lovelace.dashboard_house"
-    backup = storage / "lovelace.dashboard_house.before_energy_tiles"
+    backup = storage / f"lovelace.dashboard_house.before_{marker}"
     if storage.is_symlink() or dashboard.is_symlink() or not dashboard.is_file() or backup.exists():
         return
     doc = json.loads(dashboard.read_text())
     if doc.get("key") != dashboard.name or doc.get("version") != 1:
         return
-    for view in doc["data"]["config"]["views"]:
+    views = doc["data"]["config"]["views"]
+    for view in views:
         if view.get("path") != "home":
             continue
+        if view.get("type") == "sections" and view.get("sections") and edit(view, views):
+            save_storage(doc, dashboard, backup)
+        return
+
+
+def add_energy_summary(data, recovery):
+    def edit(view, _views):
+        storage = data / ".storage"
         card = view.get("header", {}).get("card", {})
         content = card.get("content", "")
         if (storage / "lovelace.dashboard_house.before_energy").exists() and OVERVIEW not in content:
-            return
-        if view.get("type") != "sections" or not view.get("sections"):
             return
         cards = view["sections"][0]["cards"]
         defaults = yaml.safe_load(recovery.read_text())["views"][0]["sections"][0]["cards"]
@@ -131,8 +142,105 @@ def add_energy_summary(data, recovery):
         if OVERVIEW in content:
             card["content"] = content.replace(OVERVIEW, "").rstrip() + "\n"
         cards[:0] = tiles
-        save_storage(doc, dashboard, backup)
-        return
+        return True
+
+    update_home(data, "energy_tiles", edit)
+
+
+# Profile names repeat across ONVIF devices and HA entity IDs can be renamed.
+EUFY_MAIN = "e293752ea896ffc7486f255c2c6aee4ab1bb7ecc88f993c20b60fc0f85df5652"
+EUFY_PREVIEW = "6dd9cd0fd0c0046fc431259a8c2f7df38b6760ca2b2cd0e0a242e1f94f927f46"
+
+
+def references_camera(value, ids, skip=None):
+    if value is skip:
+        return False
+    if isinstance(value, dict):
+        return references_camera(list(value.values()), ids, skip)
+    if isinstance(value, list):
+        return any(references_camera(item, ids, skip) for item in value)
+    return value in ids
+
+
+def matches_controls(grid, controls):
+    if grid.get("type") != "grid" or len(grid.get("cards", [])) != len(controls["cards"]):
+        return False
+    for button, expected in zip(grid["cards"], controls["cards"]):
+        action = button.get("tap_action", {})
+        reference = expected["tap_action"]
+        if any(action.get(k) != reference[k] for k in ("action", "perform_action", "target")):
+            return False
+        # Keep UI changes to labels, speed and duration, but require all five movements.
+        if any(action.get("data", {}).get(k) != reference["data"].get(k) for k in ("pan", "tilt", "move_mode")):
+            return False
+    return True
+
+
+def add_indoor_camera(data, recovery, entities, fingerprints=(EUFY_MAIN, EUFY_PREVIEW)):
+    def edit(view, views):
+        cameras = [e for e in entities if e["platform"] == "onvif" and e["entity_id"].startswith("camera.")]
+        profiles = []
+        for fingerprint in fingerprints:
+            matches = [e for e in cameras if entity_fingerprint(e) == fingerprint]
+            if len(matches) != 1 or matches[0].get("disabled_by"):
+                print("Missing, disabled or ambiguous Eufy stream", file=sys.stderr)
+                return
+            profiles.append(matches[0])
+        main, preview = profiles
+        if not main.get("device_id") or main["device_id"] != preview.get("device_id"):
+            return
+        main_id, preview_id = main["entity_id"], preview["entity_id"]
+        if main_id == preview_id:
+            return
+
+        defaults = yaml.safe_load(recovery.read_text())["views"]
+        home, = [v for v in defaults if v["path"] == "home"]
+        detail, = [v for v in defaults if v["path"] == "indoor-camera"]
+        if any(v.get("path") == detail["path"] for v in views):
+            return
+        section, = [s for s in home["sections"] if s["cards"][0].get("heading") == "Indoor camera"]
+        _, preview_card = section["cards"]
+        stack = detail["cards"][0]["cards"]
+        live, controls = stack
+        ids = {main_id, preview_id, live["entity"], preview_card["entity"]}
+        live["entity"] = main_id
+        for button in controls["cards"]:
+            button["tap_action"]["target"]["entity_id"] = main_id
+
+        feeds = [(s, c) for s in view["sections"] for c in s.get("cards", [])
+                 if c.get("type") == "picture-entity" and c.get("entity") in ids]
+        if not feeds:
+            # Both earlier layouts left backups. Absence after either means a UI removal.
+            if any((data / ".storage" / f"lovelace.dashboard_house.before_{marker}").exists()
+                   for marker in ("indoor_camera", "indoor_camera_preview")):
+                return
+            if references_camera(views, ids | {"Indoor camera"}):
+                return
+            preview_card["entity"] = preview_id
+            view["sections"].append(section)
+        elif len(feeds) == 1:
+            section, feed = feeds[0]
+            actions = {main_id: {"action": "more-info"}, preview_id: {"action": "more-info", "entity": main_id}}
+            if (feed.get("camera_view") != "live" or feed["entity"] not in actions
+                    or feed.get("tap_action") != actions[feed["entity"]]):
+                return
+            grids = [c for c in section["cards"] if matches_controls(c, controls)]
+            if len(grids) != 1:
+                return
+            grid = grids[0]
+            section["cards"].remove(grid)
+            feed.update(entity=preview_id, tap_action=preview_card["tap_action"])
+            # Leave conflicting feeds or controls for the user to reconcile.
+            if references_camera(views, ids, skip=feed):
+                return
+            grid.pop("grid_options", None)
+            stack[1] = grid
+        else:
+            return
+        views.append(detail)
+        return True
+
+    update_home(data, "indoor_camera_subview", edit)
 
 
 if __name__ == "__main__":
@@ -157,4 +265,8 @@ if __name__ == "__main__":
             use_bermuda_presence(data, registry["data"]["entities"])
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             print("Could not switch presence trackers to Bluetooth", file=sys.stderr)
+        try:
+            add_indoor_camera(data, recovery, registry["data"]["entities"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, yaml.YAMLError):
+            print("Could not update indoor camera on Our home", file=sys.stderr)
     print(json.dumps(result))
