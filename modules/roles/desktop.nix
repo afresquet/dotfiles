@@ -19,6 +19,7 @@ in
         xpadneo
         self.modules.nixos."1password"
         docker
+        sandbox
         pods
         microcontrollers
         audio

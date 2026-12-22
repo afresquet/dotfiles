@@ -15,6 +15,7 @@ in
       self.modules.darwin.cachix
       self.modules.darwin.nushell
       self.modules.darwin.rex
+      self.modules.darwin.sandbox
     ];
 
     nixpkgs.overlays = [

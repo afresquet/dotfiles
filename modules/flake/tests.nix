@@ -107,6 +107,9 @@
           flake8 -j1 --ignore E501 ${../ai/agents/telegram_bridge.py}
           python -B ${../../tests/telegram_test.py}
         '';
+        sandbox-tests = test "sandbox-tests" [ pkgs.gnutar ] ''
+          bash ${../../tests/sandbox.sh} ${../dev/sandbox.sh}
+        '';
         dotfiles-sync-tests = test "dotfiles-sync-tests" [ pkgs.git ] ''
           bash ${../../tests/sync.sh} ${../nix/dotfiles-sync.sh}
         '';
