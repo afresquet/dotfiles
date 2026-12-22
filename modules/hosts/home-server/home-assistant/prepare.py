@@ -150,15 +150,24 @@ def add_energy_summary(data, recovery):
 # Profile names repeat across ONVIF devices and HA entity IDs can be renamed.
 EUFY_MAIN = "e293752ea896ffc7486f255c2c6aee4ab1bb7ecc88f993c20b60fc0f85df5652"
 EUFY_PREVIEW = "6dd9cd0fd0c0046fc431259a8c2f7df38b6760ca2b2cd0e0a242e1f94f927f46"
+EUFY_STORAGE = "df8b541ab0a2081d46ab2ee572c4df01a1274d2e9c2659631f784716c4f7246e"
 
 
-def references_camera(value, ids, skip=None):
+def camera_notifications(entities, main=EUFY_MAIN, storage=EUFY_STORAGE):
+    result = {}
+    for name, fingerprint in (("main", main), ("storage", storage)):
+        matches = [e for e in entities if entity_fingerprint(e) == fingerprint]
+        result[name] = matches[0]["entity_id"] if len(matches) == 1 and not matches[0].get("disabled_by") else ""
+    return result
+
+
+def contains_value(value, ids, skip=None):
     if value is skip:
         return False
     if isinstance(value, dict):
-        return references_camera(list(value.values()), ids, skip)
+        return contains_value(list(value.values()), ids, skip)
     if isinstance(value, list):
-        return any(references_camera(item, ids, skip) for item in value)
+        return any(contains_value(item, ids, skip) for item in value)
     return value in ids
 
 
@@ -199,8 +208,8 @@ def add_indoor_camera(data, recovery, entities, fingerprints=(EUFY_MAIN, EUFY_PR
         if any(v.get("path") == detail["path"] for v in views):
             return
         section, = [s for s in home["sections"] if s["cards"][0].get("heading") == "Indoor camera"]
-        _, preview_card = section["cards"]
-        stack = detail["cards"][0]["cards"]
+        _, preview_card, hidden = section["cards"]
+        stack = detail["cards"][0]["card"]["cards"]
         live, controls = stack
         ids = {main_id, preview_id, live["entity"], preview_card["entity"]}
         live["entity"] = main_id
@@ -214,7 +223,7 @@ def add_indoor_camera(data, recovery, entities, fingerprints=(EUFY_MAIN, EUFY_PR
             if any((data / ".storage" / f"lovelace.dashboard_house.before_{marker}").exists()
                    for marker in ("indoor_camera", "indoor_camera_preview")):
                 return
-            if references_camera(views, ids | {"Indoor camera"}):
+            if contains_value(views, ids | {"Indoor camera"}):
                 return
             preview_card["entity"] = preview_id
             view["sections"].append(section)
@@ -231,8 +240,10 @@ def add_indoor_camera(data, recovery, entities, fingerprints=(EUFY_MAIN, EUFY_PR
             section["cards"].remove(grid)
             feed.update(entity=preview_id, tap_action=preview_card["tap_action"])
             # Leave conflicting feeds or controls for the user to reconcile.
-            if references_camera(views, ids, skip=feed):
+            if contains_value(views, ids, skip=feed):
                 return
+            feed.setdefault("visibility", []).extend(preview_card["visibility"])
+            section["cards"].insert(section["cards"].index(feed) + 1, hidden)
             grid.pop("grid_options", None)
             stack[1] = grid
         else:
@@ -243,8 +254,46 @@ def add_indoor_camera(data, recovery, entities, fingerprints=(EUFY_MAIN, EUFY_PR
     update_home(data, "indoor_camera_subview", edit)
 
 
+def add_guest_mode(data, recovery):
+    def edit(view, views):
+        defaults = yaml.safe_load(recovery.read_text())["views"]
+        home, = [v for v in defaults if v["path"] == "home"]
+        badge, = [b for b in home["badges"] if b.get("entity") == "input_boolean.guest_mode"]
+        changed = False
+        if not contains_value(view, {badge["entity"]}):
+            view.setdefault("badges", []).append(badge)
+            changed = True
+
+        # A previous subview migration may have run before guest mode existed.
+        detail, = [v for v in defaults if v["path"] == "indoor-camera"]
+        gate, = detail["cards"]
+        section, = [s for s in home["sections"] if s["cards"][0].get("heading") == "Indoor camera"]
+        _, preview, hidden = section["cards"]
+        for section in view["sections"]:
+            cards = section.get("cards", [])
+            for card in list(cards):
+                if card.get("type") != "picture-entity" or card.get("tap_action") != preview["tap_action"]:
+                    continue
+                rules = card.setdefault("visibility", [])
+                if gate["conditions"][0] not in rules:
+                    rules.extend(gate["conditions"])
+                    if hidden not in cards:
+                        cards.insert(cards.index(card) + 1, hidden)
+                    changed = True
+        for existing in views:
+            if existing.get("path") != detail["path"]:
+                continue
+            for index, card in enumerate(existing.get("cards", [])):
+                if card.get("type") == "vertical-stack":
+                    existing["cards"][index] = dict(gate, card=card)
+                    changed = True
+        return changed
+
+    update_home(data, "guest_mode", edit)
+
+
 if __name__ == "__main__":
-    data, allowlist, recovery = map(Path, sys.argv[1:])
+    data, allowlist, recovery, camera_file = map(Path, sys.argv[1:])
     retire_editor_copy(data)
     try:
         fix_resume_visibility(data)
@@ -254,8 +303,10 @@ if __name__ == "__main__":
         add_energy_summary(data, recovery)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         print("Could not add energy totals to Our home", file=sys.stderr)
+    camera = camera_notifications([])
     try:
         registry = json.loads((data / ".storage/core.entity_registry").read_text())
+        camera = camera_notifications(registry["data"]["entities"])
         result = homekit_filter(registry["data"]["entities"], json.loads(allowlist.read_text()))
     except (OSError, ValueError, KeyError, TypeError):
         print("Cannot resolve HomeKit list, excluding all entities", file=sys.stderr)
@@ -269,4 +320,9 @@ if __name__ == "__main__":
             add_indoor_camera(data, recovery, registry["data"]["entities"])
         except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, yaml.YAMLError):
             print("Could not update indoor camera on Our home", file=sys.stderr)
+    try:
+        add_guest_mode(data, recovery)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, yaml.YAMLError):
+        print("Could not update guest mode on Our home", file=sys.stderr)
+    camera_file.write_text(json.dumps(camera))
     print(json.dumps(result))

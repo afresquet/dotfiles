@@ -1,3 +1,8 @@
+input_boolean:
+  guest_mode:
+    name: Guest mode
+    icon: mdi:account-group
+
 template:
   # A person with two independent trackers can stay home with one left behind.
   - device_tracker:
@@ -12,10 +17,17 @@ template:
              and is_state('device_tracker.alvaros_apple_watch_ble_bermuda_tracker', 'home') else [] }}
   - binary_sensor:
       - name: Household home
-        # A known arrival is enough. An absence requires two known locations.
+        # A known arrival is enough. An absence requires both locations and guest mode.
         state: >-
           {% set locations = [states('person.alvaro'), states('person.iryna')] %}
-          {{ true if 'home' in locations else
-             none if 'unknown' in locations or 'unavailable' in locations else false }}
+          {% set guests = states('input_boolean.guest_mode') %}
+          {{ true if guests == 'on' or 'home' in locations else
+             none if guests != 'off' or 'unknown' in locations or 'unavailable' in locations else false }}
         delay_off:
           minutes: 3
+      - name: Indoor camera allowed
+        state: >-
+          {{ is_state('binary_sensor.household_home', 'off')
+             and is_state('input_boolean.guest_mode', 'off')
+             and states('person.alvaro') not in ['home', 'unknown', 'unavailable']
+             and states('person.iryna') not in ['home', 'unknown', 'unavailable'] }}

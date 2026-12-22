@@ -56,6 +56,7 @@ in
             dune_weaver = ./home-assistant/dune-weaver.yaml;
             electricity = ./home-assistant/electricity.yaml;
             homekit = ./home-assistant/homekit.yaml;
+            indoor_camera = ./home-assistant/indoor-camera.yaml;
             laundry_done = ./home-assistant/laundry-done.yaml;
             nyx_food = ./home-assistant/nyx-food.yaml;
             presence = ./home-assistant/presence.yaml;
@@ -114,6 +115,7 @@ in
           age.secrets.desktop-mac.file = ../../../secrets/desktop-mac.age;
           virtualisation.oci-containers.containers.home-assistant.volumes = [
             "${config.age.secrets.desktop-mac.path}:/run/desktop-mac:ro"
+            "/run/home-assistant/indoor-camera.json:/config/indoor-camera.json:ro"
             "/run/home-assistant/homekit-filter.json:/config/homekit-filter.json:ro"
             "${./home-assistant/energy-costs.yaml}:/config/energy-costs.yaml:ro"
             "${./home-assistant/energy.jinja}:/config/custom_templates/energy.jinja:ro"
@@ -124,7 +126,8 @@ in
               ${
                 lib.getExe (pkgs.python3.withPackages (ps: [ ps.pyyaml ]))
               } ${./home-assistant/prepare.py} /var/lib/home-assistant \
-                ${./home-assistant/homekit-entities.json} ${./home-assistant/dashboard.yaml} > /run/home-assistant/homekit-filter.json
+                ${./home-assistant/homekit-entities.json} ${./home-assistant/dashboard.yaml} \
+                /run/home-assistant/indoor-camera.json > /run/home-assistant/homekit-filter.json
             '';
           };
 

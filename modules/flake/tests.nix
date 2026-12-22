@@ -74,6 +74,8 @@
           assert !(lib.any (range: range.from <= 1400 && range.to >= 1400) firewall.allowedTCPPortRanges);
           assert pi.home-assistant-container.packages ? homekit;
           assert pi.home-assistant-container.packages ? electricity;
+          assert pi.home-assistant-container.packages ? indoor_camera;
+          assert lib.elem "/run/home-assistant/indoor-camera.json:/config/indoor-camera.json:ro" ha.volumes;
           assert lib.any (lib.hasSuffix ":/config/energy-costs.yaml:ro") ha.volumes;
           assert lib.any (lib.hasSuffix ":/config/custom_templates/energy.jinja:ro") ha.volumes;
           test "home-assistant-tests"

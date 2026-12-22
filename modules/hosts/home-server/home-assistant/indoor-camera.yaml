@@ -1,0 +1,75 @@
+input_boolean:
+  frigate_monitoring:
+    name: Detect people and dogs while away
+    icon: mdi:cctv
+
+input_button:
+  indoor_camera_heartbeat:
+    name: Indoor camera heartbeat
+  indoor_camera_person:
+    name: Indoor camera person detected
+
+template:
+  - variables:
+      camera: !include /config/indoor-camera.json
+    binary_sensor:
+      - name: Indoor detection allowed
+        state: >-
+          {{ is_state('binary_sensor.indoor_camera_allowed', 'on')
+             and is_state('input_boolean.frigate_monitoring', 'on') }}
+      - name: Indoor camera offline
+        state: >-
+          {{ is_state('binary_sensor.indoor_detection_allowed', 'on')
+             and as_timestamp(now()) - as_timestamp(states('input_button.indoor_camera_heartbeat'), 0) > 90 }}
+        delay_on:
+          minutes: 2
+      - name: Indoor camera storage failure
+        state: >-
+          {{ is_state('binary_sensor.indoor_detection_allowed', 'on')
+             and camera.storage != '' and is_state(camera.storage, 'on') }}
+
+automation:
+  - id: indoor_camera_notifications
+    alias: Indoor camera alerts
+    mode: parallel
+    triggers:
+      - trigger: state
+        entity_id: input_button.indoor_camera_person
+        to: null
+        id: person
+      - trigger: state
+        entity_id: binary_sensor.indoor_camera_offline
+        to: "on"
+        id: offline
+      - trigger: state
+        entity_id: binary_sensor.indoor_camera_storage_failure
+        to: "on"
+        id: storage
+    variables:
+      camera: !include /config/indoor-camera.json
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.indoor_detection_allowed
+        state: "on"
+      - >-
+        {{ trigger.id in ['offline', 'storage']
+           or (trigger.id == 'person' and trigger.from_state is not none
+               and has_value('input_button.indoor_camera_person')
+               and (as_timestamp(now()) - as_timestamp(trigger.to_state.state, 0)) | abs < 15) }}
+    actions:
+      - repeat:
+          for_each: [notify.mobile_app_alvaros_iphone, notify.mobile_app_irynas_iphone]
+          sequence:
+            - condition: state
+              entity_id: binary_sensor.indoor_detection_allowed
+              state: "on"
+            - action: "{{ repeat.item }}"
+              continue_on_error: true
+              data:
+                title: Indoor camera
+                message: >-
+                  {{ {'person': 'Person detected while away', 'offline': 'No video heartbeat from Frigate',
+                      'storage': 'The camera reports a storage failure'}[trigger.id] }}
+                data: >-
+                  {% set link = dict(url='/dashboard-house/indoor-camera', tag='indoor-' ~ trigger.id) %}
+                  {{ dict(link, entity_id=camera.main) if trigger.id == 'person' and camera.main else link }}

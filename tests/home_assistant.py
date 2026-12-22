@@ -225,12 +225,61 @@ def test_presence_migration(native):
 test_presence_migration(native=False)
 test_presence_migration(native=True)
 
-household, = shared["binary_sensor"]
+household, allowed = shared["binary_sensor"]
+assert "initial" not in load_package("presence")["input_boolean"]["guest_mode"]
 assert household["delay_off"] == {"minutes": 3}
 for first, second, result in [("home", "home", "True"), ("not_home", "home", "True"),
                               ("home", "unavailable", "True"), ("unknown", "not_home", "None"),
                               ("not_home", "unavailable", "None"), ("work", "not_home", "False")]:
-    assert render_template(household["state"], states={"person.alvaro": first, "person.iryna": second}.get) == result
+    for guest in ("on", "off", "unknown", "unavailable"):
+        locations = {"person.alvaro": first, "person.iryna": second, "input_boolean.guest_mode": guest}
+        expected = "True" if guest == "on" or result == "True" else result if guest == "off" else "None"
+        assert render_template(household["state"], **entities(locations)) == expected
+        for presence in ("on", "off", "unknown", "unavailable"):
+            locations["binary_sensor.household_home"] = presence
+            assert check(allowed["state"], **entities(locations)) == (presence == "off" and expected == "False")
+
+class CameraLoader(yaml.SafeLoader):
+    pass
+
+
+def camera_include(loader, node):
+    assert loader.construct_scalar(node) == "/config/indoor-camera.json"
+    return {"main": "camera.renamed", "storage": "binary_sensor.card"}
+
+
+CameraLoader.add_constructor("!include", camera_include)
+camera_package = yaml.load(Path("indoor-camera.yaml").read_text(), Loader=CameraLoader)
+detection, offline, storage = camera_package["template"][0]["binary_sensor"]
+assert "initial" not in camera_package["input_boolean"]["frigate_monitoring"]
+alerts, = camera_package["automation"]
+camera_ids = alerts["variables"]["camera"]
+for privacy in ("on", "off", "unknown", "unavailable"):
+    for enabled in ("on", "off", "unknown", "unavailable"):
+        ctx = entities({"binary_sensor.indoor_camera_allowed": privacy, "input_boolean.frigate_monitoring": enabled})
+        assert check(detection["state"], **ctx) == (privacy == enabled == "on")
+    for heartbeat in ("unknown", "100", "199"):
+        ctx = entities({"binary_sensor.indoor_detection_allowed": privacy, "input_button.indoor_camera_heartbeat": heartbeat,
+                        "binary_sensor.card": "on"})
+        assert check(offline["state"], **ctx, now=lambda: 200,
+                     as_timestamp=lambda t, default=0: default if t == "unknown" else int(t)) == (
+                         privacy == "on" and heartbeat != "199")
+        assert check(storage["state"], **ctx, camera=camera_ids) == (privacy == "on")
+        assert not check(storage["state"], **ctx, camera={"storage": ""})
+assert offline["delay_on"] == {"minutes": 2}
+guard, fresh = alerts["conditions"]
+assert guard == {"condition": "state", "entity_id": "binary_sensor.indoor_detection_allowed", "state": "on"}
+repeat = alerts["actions"][0]["repeat"]
+assert repeat["for_each"] == ["notify.mobile_app_alvaros_iphone", "notify.mobile_app_irynas_iphone"]
+assert repeat["sequence"][0] == guard
+for timestamp, accept in ((198, True), (10, False)):
+    trigger = {"id": "person", "from_state": {}, "to_state": {"state": timestamp}}
+    assert check(fresh, trigger=trigger, now=lambda: 200, as_timestamp=lambda t, default=0: t,
+                 has_value=lambda key: True) == accept
+for reason in ("person", "offline", "storage"):
+    payload = literal_eval(render_template(repeat["sequence"][1]["data"]["data"], trigger={"id": reason}, camera=camera_ids))
+    assert payload["url"] == "/dashboard-house/indoor-camera"
+    assert payload.get("entity_id") == ("camera.renamed" if reason == "person" else None)
 
 table = load_package("dune-weaver")
 assert all("initial" not in helper for helper in table["input_boolean"].values())
@@ -373,13 +422,17 @@ with tempfile.TemporaryDirectory() as tmp:
     assert json.loads(path.read_text()) == original
 
 def check_camera(section, detail, entity, preview):
-    heading, feed = section["cards"]
+    heading, feed, hidden = section["cards"]
+    assert feed["visibility"] == [{"condition": "state", "entity": "binary_sensor.indoor_camera_allowed", "state": "on"}]
+    assert hidden["visibility"] == [{"condition": "state", "entity": "binary_sensor.indoor_camera_allowed", "state_not": "on"}]
     assert heading["heading"] == "Indoor camera"
     assert feed["type"] == "picture-entity" and feed["camera_view"] == "live" and feed["entity"] == preview
     assert feed["tap_action"] == {"action": "navigate", "navigation_path": "/dashboard-house/indoor-camera"}
     assert detail["path"] == "indoor-camera" and detail["subview"] is True
     assert detail["back_path"] == "/dashboard-house/home" and detail["type"] == "panel"
-    stack, = detail["cards"]
+    gate, = detail["cards"]
+    assert gate["type"] == "conditional" and gate["conditions"] == feed["visibility"]
+    stack = gate["card"]
     assert stack["type"] == "vertical-stack"
     live, grid = stack["cards"]
     assert live["type"] == "picture-entity" and live["entity"] == entity and live["camera_view"] == "live"
@@ -412,6 +465,10 @@ with tempfile.TemporaryDirectory() as tmp:
     sub = dict(eufy, entity_id="camera.small", unique_id="eufy-sub")
     unrelated = dict(eufy, entity_id="camera.profile_0", unique_id="another-main")
     fingerprints = [hashlib.sha256(key).hexdigest() for key in (b"onvif.camera.eufy-main", b"onvif.camera.eufy-sub")]
+
+    notification_ids = prepare["camera_notifications"]
+    assert notification_ids([eufy, sub], *fingerprints) == {"main": "camera.renamed", "storage": "camera.small"}
+    assert notification_ids([dict(eufy, disabled_by="user"), sub, sub], *fingerprints) == {"main": "", "storage": ""}
 
     def migrate(entities):
         prepare["add_indoor_camera"](Path(tmp), Path("dashboard.yaml"), entities, fingerprints)
@@ -450,8 +507,10 @@ with tempfile.TemporaryDirectory() as tmp:
     unchanged(valid)
     interim.unlink()
 
-    heading, feed = section["cards"]
-    grid = detail["cards"][0]["cards"][1]
+    heading, feed, hidden = section["cards"]
+    section["cards"].pop()
+    visibility = feed.pop("visibility")
+    grid = detail["cards"][0]["card"]["cards"][1]
     heading["heading"] = "Custom heading"
     grid["cards"][0]["tap_action"]["data"]["speed"] = 0.2
     feed.update(entity="camera.renamed", name="Custom feed", tap_action={"action": "more-info"})
@@ -493,7 +552,8 @@ with tempfile.TemporaryDirectory() as tmp:
         expected = json.loads(before)
         expected_cards = expected["data"]["config"]["views"][1]["sections"][0]["cards"]
         expected_cards.pop()
-        expected_cards[1].update(entity="camera.small", tap_action={
+        expected_cards.insert(2, hidden)
+        expected_cards[1].update(entity="camera.small", visibility=visibility, tap_action={
             "action": "navigate", "navigation_path": "/dashboard-house/indoor-camera"})
         assert result == expected
         path.write_bytes(before)
@@ -503,6 +563,32 @@ with tempfile.TemporaryDirectory() as tmp:
     assert interim.read_bytes() == before
     home["sections"].pop(0)
     assert json.loads(previous.read_text()) == original
+
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / ".storage/lovelace.dashboard_house"
+    path.parent.mkdir()
+    backup = path.with_name(path.name + ".before_guest_mode")
+    old = json.loads(json.dumps(views))
+    badge = old[0]["badges"].pop()
+    assert badge["entity"] == "input_boolean.guest_mode" and badge["tap_action"] == {"action": "toggle"}
+    cards_before = old[0]["sections"][-1]["cards"]
+    cards_before.pop()
+    cards_before[1].pop("visibility")
+    old[-1]["cards"][0] = old[-1]["cards"][0]["card"]
+    doc = {"version": 1, "key": path.name, "data": {"config": {"views": old}}}
+    path.write_text(json.dumps(doc))
+    prepare["add_guest_mode"](Path(tmp), Path("dashboard.yaml"))
+    assert json.loads(backup.read_text()) == doc
+    assert json.loads(path.read_text())["data"]["config"]["views"] == views
+    old.pop()
+    old[0]["sections"].pop()
+    path.write_text(json.dumps(doc))
+    prepare["add_guest_mode"](Path(tmp), Path("dashboard.yaml"))
+    assert json.loads(path.read_text()) == doc
+    backup.unlink()
+    prepare["add_guest_mode"](Path(tmp), Path("dashboard.yaml"))
+    old[0]["badges"].append(badge)
+    assert json.loads(path.read_text()) == doc
 
 controls = [c for c in cards if any(f["type"] == "vacuum-commands" for f in c.get("features", []))]
 assert len(controls) == 1
