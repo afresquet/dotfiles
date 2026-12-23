@@ -59,6 +59,22 @@
             : > settings
             if start; then exit 1; fi
           '';
+        furbo-tests =
+          let
+            pi = self.nixosConfigurations.Home-Server.config;
+            unit = pi.systemd.user.services.furbo;
+          in
+          assert unit.unitConfig.ConditionUser == pi.system.primaryUser;
+          assert pi.users.users.${pi.system.primaryUser}.linger;
+          assert
+            unit.unitConfig.ConditionPathExists == [
+              "/run/agenix/furbo-bridge"
+              "%h/.local/share/ha-furbo/data/furbo_session.json"
+            ];
+          test "furbo-tests" [ pkgs.python3 pkgs.bash pkgs.coreutils ] ''
+            cd ${../homelab/furbo}
+            PYTHONPATH=$PWD/bridge python -B ${../../tests/furbo.py}
+          '';
         home-assistant-tests =
           let
             pi = self.nixosConfigurations.Home-Server.config;

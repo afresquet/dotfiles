@@ -1,75 +1,93 @@
-input_boolean:
-  frigate_monitoring:
-    name: Detect people and dogs while away
-    icon: mdi:cctv
-
-input_button:
-  indoor_camera_heartbeat:
-    name: Indoor camera heartbeat
-  indoor_camera_person:
-    name: Indoor camera person detected
-
 template:
   - variables:
       camera: !include /config/indoor-camera.json
     binary_sensor:
-      - name: Indoor detection allowed
-        state: >-
-          {{ is_state('binary_sensor.indoor_camera_allowed', 'on')
-             and is_state('input_boolean.frigate_monitoring', 'on') }}
-      - name: Indoor camera offline
-        state: >-
-          {{ is_state('binary_sensor.indoor_detection_allowed', 'on')
-             and as_timestamp(now()) - as_timestamp(states('input_button.indoor_camera_heartbeat'), 0) > 90 }}
-        delay_on:
-          minutes: 2
       - name: Indoor camera storage failure
         state: >-
-          {{ is_state('binary_sensor.indoor_detection_allowed', 'on')
+          {{ is_state('binary_sensor.indoor_camera_allowed', 'on')
              and camera.storage != '' and is_state(camera.storage, 'on') }}
 
 automation:
   - id: indoor_camera_notifications
     alias: Indoor camera alerts
-    mode: parallel
     triggers:
-      - trigger: state
-        entity_id: input_button.indoor_camera_person
-        to: null
-        id: person
-      - trigger: state
-        entity_id: binary_sensor.indoor_camera_offline
-        to: "on"
-        id: offline
       - trigger: state
         entity_id: binary_sensor.indoor_camera_storage_failure
         to: "on"
-        id: storage
-    variables:
-      camera: !include /config/indoor-camera.json
-    conditions:
-      - condition: state
-        entity_id: binary_sensor.indoor_detection_allowed
-        state: "on"
-      - >-
-        {{ trigger.id in ['offline', 'storage']
-           or (trigger.id == 'person' and trigger.from_state is not none
-               and has_value('input_button.indoor_camera_person')
-               and (as_timestamp(now()) - as_timestamp(trigger.to_state.state, 0)) | abs < 15) }}
     actions:
       - repeat:
           for_each: [notify.mobile_app_alvaros_iphone, notify.mobile_app_irynas_iphone]
           sequence:
             - condition: state
-              entity_id: binary_sensor.indoor_detection_allowed
+              entity_id: binary_sensor.indoor_camera_allowed
               state: "on"
             - action: "{{ repeat.item }}"
               continue_on_error: true
               data:
                 title: Indoor camera
-                message: >-
-                  {{ {'person': 'Person detected while away', 'offline': 'No video heartbeat from Frigate',
-                      'storage': 'The camera reports a storage failure'}[trigger.id] }}
-                data: >-
-                  {% set link = dict(url='/dashboard-house/indoor-camera', tag='indoor-' ~ trigger.id) %}
-                  {{ dict(link, entity_id=camera.main) if trigger.id == 'person' and camera.main else link }}
+                message: The camera reports a storage failure
+                data:
+                  url: /dashboard-house/indoor-camera
+                  tag: indoor-storage
+
+  - id: indoor_camera_power
+    alias: Camera plugs on departure and arrival
+    mode: restart
+    triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: state
+        entity_id:
+          - binary_sensor.household_home
+          - binary_sensor.indoor_camera_allowed
+        to: "on"
+      - trigger: state
+        entity_id:
+          - switch.eufy_camera_power
+          - switch.furbo_camera_power
+        from: ["unknown", "unavailable"]
+        to: ["on", "off"]
+    actions:
+      - variables:
+          occupancy: "{{ states('binary_sensor.household_home') }}"
+      - repeat:
+          for_each:
+            - plug: switch.eufy_camera_power
+              last: input_text.eufy_camera_occupancy
+            - plug: switch.furbo_camera_power
+              last: input_text.furbo_camera_occupancy
+          sequence:
+            # Remember the last handled occupancy per plug, so restarts and
+            # reconnects leave a manual change alone until occupancy changes.
+            - if: >-
+                {{ occupancy in ['on', 'off']
+                   and is_state('binary_sensor.household_home', occupancy)
+                   and (occupancy == 'on' or is_state('binary_sensor.indoor_camera_allowed', 'on'))
+                   and states(repeat.item.plug) in ['on', 'off']
+                   and states(repeat.item.last) not in [occupancy, 'unavailable'] }}
+              then:
+                - if: "{{ is_state(repeat.item.plug, occupancy) }}"
+                  then:
+                    - action: "{{ 'switch.turn_off' if occupancy == 'on' else 'switch.turn_on' }}"
+                      continue_on_error: true
+                      target:
+                        entity_id: "{{ repeat.item.plug }}"
+                    - wait_template: >-
+                        {{ is_state(repeat.item.plug, 'off' if occupancy == 'on' else 'on') }}
+                      timeout: "00:00:05"
+                      continue_on_timeout: true
+                - if: "{{ is_state(repeat.item.plug, 'off' if occupancy == 'on' else 'on') }}"
+                  then:
+                    - action: input_text.set_value
+                      target:
+                        entity_id: "{{ repeat.item.last }}"
+                      data:
+                        value: "{{ occupancy }}"
+
+input_text:
+  eufy_camera_occupancy:
+    name: Eufy last household state
+    max: 3
+  furbo_camera_occupancy:
+    name: Furbo last household state
+    max: 3

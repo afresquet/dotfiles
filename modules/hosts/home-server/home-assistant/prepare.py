@@ -172,17 +172,56 @@ def contains_value(value, ids, skip=None):
 
 
 def matches_controls(grid, controls):
-    if grid.get("type") != "grid" or len(grid.get("cards", [])) != len(controls["cards"]):
+    buttons = grid.get("cards", [])
+    if grid.get("type") != "grid" or len(buttons) not in (4, 5):
         return False
-    for button, expected in zip(grid["cards"], controls["cards"]):
+    expected = list(controls["cards"])
+    if len(buttons) == 5:
+        stop = dict(expected[0]["tap_action"], data={"move_mode": "Stop"})
+        expected.insert(2, {"tap_action": stop})
+    for button, reference in zip(buttons, expected, strict=True):
         action = button.get("tap_action", {})
-        reference = expected["tap_action"]
-        if any(action.get(k) != reference[k] for k in ("action", "perform_action", "target")):
+        target = reference["tap_action"]
+        if any(action.get(k) != target[k] for k in ("action", "perform_action", "target")):
             return False
-        # Keep UI changes to labels, speed and duration, but require all five movements.
-        if any(action.get("data", {}).get(k) != reference["data"].get(k) for k in ("pan", "tilt", "move_mode")):
+        if any(action.get("data", {}).get(k) != target["data"].get(k) for k in ("pan", "tilt", "move_mode")):
             return False
     return True
+
+
+def shorten_steps(grid, controls):
+    if len(grid["cards"]) == 5:
+        grid["cards"].pop(2)
+        grid["columns"] = controls["columns"]
+    for button, reference in zip(grid["cards"], controls["cards"], strict=True):
+        settings = button["tap_action"]["data"]
+        # Keep custom timings. HA automatically stops a timed ContinuousMove.
+        if settings.get("continuous_duration") == 0.3:
+            settings["continuous_duration"] = reference["tap_action"]["data"]["continuous_duration"]
+
+
+def camera_steps(data, recovery, main):
+    def edit(_home, views):
+        details = [v for v in views if v.get("path") == "indoor-camera"]
+        if not main or len(details) != 1 or len(details[0].get("cards", [])) != 1:
+            return
+        stack = details[0]["cards"][0]
+        if stack.get("type") == "conditional":
+            stack = stack["card"]
+        if stack.get("type") != "vertical-stack" or len(stack.get("cards", [])) != 2:
+            return
+        live, grid = stack["cards"]
+        if live.get("entity") != main or len(grid.get("cards", [])) != 5:
+            return
+        detail, = [v for v in yaml.safe_load(recovery.read_text())["views"] if v["path"] == "indoor-camera"]
+        controls = detail["cards"][0]["cards"][1]
+        for button in controls["cards"]:
+            button["tap_action"]["target"]["entity_id"] = main
+        if matches_controls(grid, controls):
+            shorten_steps(grid, controls)
+            return True
+
+    update_home(data, "camera_steps", edit)
 
 
 def add_indoor_camera(data, recovery, entities, fingerprints=(EUFY_MAIN, EUFY_PREVIEW)):
@@ -208,8 +247,8 @@ def add_indoor_camera(data, recovery, entities, fingerprints=(EUFY_MAIN, EUFY_PR
         if any(v.get("path") == detail["path"] for v in views):
             return
         section, = [s for s in home["sections"] if s["cards"][0].get("heading") == "Indoor camera"]
-        _, preview_card, hidden = section["cards"]
-        stack = detail["cards"][0]["card"]["cards"]
+        _, preview_card, power = section["cards"]
+        stack = detail["cards"][0]["cards"]
         live, controls = stack
         ids = {main_id, preview_id, live["entity"], preview_card["entity"]}
         live["entity"] = main_id
@@ -226,6 +265,8 @@ def add_indoor_camera(data, recovery, entities, fingerprints=(EUFY_MAIN, EUFY_PR
             if contains_value(views, ids | {"Indoor camera"}):
                 return
             preview_card["entity"] = preview_id
+            if contains_value(views, {power["entity"]}):
+                section["cards"].remove(power)
             view["sections"].append(section)
         elif len(feeds) == 1:
             section, feed = feeds[0]
@@ -242,8 +283,9 @@ def add_indoor_camera(data, recovery, entities, fingerprints=(EUFY_MAIN, EUFY_PR
             # Leave conflicting feeds or controls for the user to reconcile.
             if contains_value(views, ids, skip=feed):
                 return
-            feed.setdefault("visibility", []).extend(preview_card["visibility"])
-            section["cards"].insert(section["cards"].index(feed) + 1, hidden)
+            if not contains_value(views, {power["entity"]}):
+                section["cards"].insert(section["cards"].index(feed) + 1, power)
+            shorten_steps(grid, controls)
             grid.pop("grid_options", None)
             stack[1] = grid
         else:
@@ -259,37 +301,70 @@ def add_guest_mode(data, recovery):
         defaults = yaml.safe_load(recovery.read_text())["views"]
         home, = [v for v in defaults if v["path"] == "home"]
         badge, = [b for b in home["badges"] if b.get("entity") == "input_boolean.guest_mode"]
-        changed = False
         if not contains_value(view, {badge["entity"]}):
             view.setdefault("badges", []).append(badge)
-            changed = True
+            return True
 
-        # A previous subview migration may have run before guest mode existed.
-        detail, = [v for v in defaults if v["path"] == "indoor-camera"]
-        gate, = detail["cards"]
+    update_home(data, "guest_mode", edit)
+
+
+def camera_power(data, recovery):
+    gate = {"condition": "state", "entity": "binary_sensor.indoor_camera_allowed", "state": "on"}
+    timer = "timer.furbo_test"
+    furbo_gate = {"condition": "or", "conditions": [gate, {"condition": "and", "conditions": [
+        dict(gate, state="off"),
+        dict(gate, entity="input_boolean.guest_mode", state="off"),
+        dict(gate, entity=timer, state="active"),
+    ]}]}
+
+    def edit(view, views):
+        home, = [v for v in yaml.safe_load(recovery.read_text())["views"] if v["path"] == "home"]
         section, = [s for s in home["sections"] if s["cards"][0].get("heading") == "Indoor camera"]
-        _, preview, hidden = section["cards"]
+        _, preview, tile = section["cards"]
+        changed = False
         for section in view["sections"]:
             cards = section.get("cards", [])
             for card in list(cards):
-                if card.get("type") != "picture-entity" or card.get("tap_action") != preview["tap_action"]:
-                    continue
-                rules = card.setdefault("visibility", [])
-                if gate["conditions"][0] not in rules:
-                    rules.extend(gate["conditions"])
-                    if hidden not in cards:
-                        cards.insert(cards.index(card) + 1, hidden)
+                kind = card.get("type")
+                if (kind == "markdown" and card.get("content") in {
+                        "Camera preview hidden · Home, guest mode or presence uncertain",
+                        "Furbo test unavailable · Guest mode or occupancy unknown",
+                }) or (kind == "tile" and card.get("entity") == timer
+                       and card.get("tap_action", {}).get("perform_action") in ("timer.start", "timer.cancel")):
+                    cards.remove(card)
                     changed = True
-        for existing in views:
-            if existing.get("path") != detail["path"]:
+                    continue
+                if kind != "picture-entity":
+                    continue
+                rules = card.get("visibility", [])
+                if card.get("tap_action") == preview["tap_action"] and gate in rules:
+                    name, rule = "Eufy", gate
+                elif furbo_gate in rules:
+                    name, rule = "Furbo", furbo_gate
+                else:
+                    continue
+                rules.remove(rule)
+                if not rules:
+                    card.pop("visibility")
+                plug = f"switch.{name.lower()}_camera_power"
+                if not contains_value(views, {plug}):
+                    power = dict(tile, entity=plug, name=f"{name} power",
+                                 visibility=[dict(tile["visibility"][0], entity=plug)])
+                    cards.insert(cards.index(card) + 1, power)
+                changed = True
+        for detail in views:
+            if detail.get("path") != "indoor-camera":
                 continue
-            for index, card in enumerate(existing.get("cards", [])):
-                if card.get("type") == "vertical-stack":
-                    existing["cards"][index] = dict(gate, card=card)
+            for index, card in enumerate(detail.get("cards", [])):
+                if (card.get("type") == "conditional" and gate in card.get("conditions", [])
+                        and card.get("card", {}).get("type") == "vertical-stack"):
+                    card["conditions"].remove(gate)
+                    if not card["conditions"]:
+                        detail["cards"][index] = card["card"]
                     changed = True
         return changed
 
-    update_home(data, "guest_mode", edit)
+    update_home(data, "camera_power", edit)
 
 
 if __name__ == "__main__":
@@ -324,5 +399,13 @@ if __name__ == "__main__":
         add_guest_mode(data, recovery)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, yaml.YAMLError):
         print("Could not update guest mode on Our home", file=sys.stderr)
+    try:
+        camera_power(data, recovery)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, yaml.YAMLError):
+        print("Could not update camera power controls on Our home", file=sys.stderr)
+    try:
+        camera_steps(data, recovery, camera["main"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, yaml.YAMLError):
+        print("Could not shorten Eufy camera movements", file=sys.stderr)
     camera_file.write_text(json.dumps(camera))
     print(json.dumps(result))

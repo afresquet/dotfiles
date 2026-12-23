@@ -30,6 +30,11 @@ in
     keys.alvarosMacMini
     keys.alvarosMacMiniHost
   ];
+  "furbo-bridge.age".publicKeys = [
+    keys.afresquet
+    keys.homeServer
+    keys.homeServerHost
+  ];
   "pihole-webpassword.age".publicKeys = [
     keys.afresquet
     keys.homeServer

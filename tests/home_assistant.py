@@ -250,36 +250,67 @@ def camera_include(loader, node):
 
 CameraLoader.add_constructor("!include", camera_include)
 camera_package = yaml.load(Path("indoor-camera.yaml").read_text(), Loader=CameraLoader)
-detection, offline, storage = camera_package["template"][0]["binary_sensor"]
-assert "initial" not in camera_package["input_boolean"]["frigate_monitoring"]
-alerts, = camera_package["automation"]
-camera_ids = alerts["variables"]["camera"]
+storage, = camera_package["template"][0]["binary_sensor"]
+for obsolete in ("frigate", "indoor_camera_heartbeat", "indoor_camera_person",
+                 "indoor_camera_offline", "indoor_detection_allowed"):
+    assert obsolete not in json.dumps(camera_package).lower()
+alerts, power = camera_package["automation"]
+assert power["mode"] == "restart"
+startup, change, reconnect = power["triggers"]
+assert startup == {"trigger": "homeassistant", "event": "start"}
+assert change == {"trigger": "state", "entity_id": ["binary_sensor.household_home",
+                  "binary_sensor.indoor_camera_allowed"], "to": "on"}
+assert reconnect["from"] == ["unknown", "unavailable"] and reconnect["to"] == ["on", "off"]
+occupancy, loop = power["actions"]
+assert occupancy["variables"]["occupancy"] == "{{ states('binary_sensor.household_home') }}"
+plugs = loop["repeat"]["for_each"]
+assert [item["plug"] for item in plugs] == reconnect["entity_id"] == [
+    "switch.eufy_camera_power", "switch.furbo_camera_power"]
+assert len({item["last"] for item in plugs}) == 2
+apply, = loop["repeat"]["sequence"]
+toggle, confirmed = apply["then"]
+remember, = confirmed["then"]
+action, wait_for_plug = toggle["then"]
+assert wait_for_plug["wait_template"] == confirmed["if"] and wait_for_plug["continue_on_timeout"]
+assert action["continue_on_error"] and action["target"]["entity_id"] == "{{ repeat.item.plug }}"
+assert remember == {"action": "input_text.set_value", "target": {"entity_id": "{{ repeat.item.last }}"},
+                    "data": {"value": "{{ occupancy }}"}}
+for item in plugs:
+    assert "initial" not in camera_package["input_text"][item["last"].split(".")[1]]
+    for home, allowed_now, last, plug_state, expected in [
+        ("off", "on", "on", "off", "switch.turn_on"),
+        ("on", "off", "off", "on", "switch.turn_off"),
+        ("off", "on", "off", "off", None),  # Manual off while away.
+        ("on", "off", "on", "on", None),  # Manual on at home.
+        ("off", "off", "on", "off", None),
+        ("unknown", "off", "off", "on", None),
+        ("unavailable", "off", "on", "off", None),
+        ("off", "on", "on", "unknown", None),
+        ("on", "off", "off", "unavailable", None),
+        ("on", "off", "", "off", None),
+    ]:
+        ctx = dict(occupancy=home, repeat={"item": item}, **entities({
+            "binary_sensor.household_home": home, "binary_sensor.indoor_camera_allowed": allowed_now,
+            item["plug"]: plug_state, item["last"]: last}))
+        assert check(confirmed["if"], **ctx) == (plug_state == ("off" if home == "on" else "on"))
+        selected = check(apply["if"], **ctx) and check(toggle["if"], **ctx)
+        assert (render_template(action["action"], **ctx) if selected else None) == expected
+
+camera_ids = camera_package["template"][0]["variables"]["camera"]
 for privacy in ("on", "off", "unknown", "unavailable"):
-    for enabled in ("on", "off", "unknown", "unavailable"):
-        ctx = entities({"binary_sensor.indoor_camera_allowed": privacy, "input_boolean.frigate_monitoring": enabled})
-        assert check(detection["state"], **ctx) == (privacy == enabled == "on")
-    for heartbeat in ("unknown", "100", "199"):
-        ctx = entities({"binary_sensor.indoor_detection_allowed": privacy, "input_button.indoor_camera_heartbeat": heartbeat,
-                        "binary_sensor.card": "on"})
-        assert check(offline["state"], **ctx, now=lambda: 200,
-                     as_timestamp=lambda t, default=0: default if t == "unknown" else int(t)) == (
-                         privacy == "on" and heartbeat != "199")
-        assert check(storage["state"], **ctx, camera=camera_ids) == (privacy == "on")
+    for fault in ("on", "off", "unknown", "unavailable"):
+        ctx = entities({"binary_sensor.indoor_camera_allowed": privacy, "binary_sensor.card": fault})
+        assert check(storage["state"], **ctx, camera=camera_ids) == (privacy == fault == "on")
         assert not check(storage["state"], **ctx, camera={"storage": ""})
-assert offline["delay_on"] == {"minutes": 2}
-guard, fresh = alerts["conditions"]
-assert guard == {"condition": "state", "entity_id": "binary_sensor.indoor_detection_allowed", "state": "on"}
+assert alerts["triggers"] == [{"trigger": "state", "entity_id": "binary_sensor.indoor_camera_storage_failure",
+                               "to": "on"}]
 repeat = alerts["actions"][0]["repeat"]
 assert repeat["for_each"] == ["notify.mobile_app_alvaros_iphone", "notify.mobile_app_irynas_iphone"]
-assert repeat["sequence"][0] == guard
-for timestamp, accept in ((198, True), (10, False)):
-    trigger = {"id": "person", "from_state": {}, "to_state": {"state": timestamp}}
-    assert check(fresh, trigger=trigger, now=lambda: 200, as_timestamp=lambda t, default=0: t,
-                 has_value=lambda key: True) == accept
-for reason in ("person", "offline", "storage"):
-    payload = literal_eval(render_template(repeat["sequence"][1]["data"]["data"], trigger={"id": reason}, camera=camera_ids))
-    assert payload["url"] == "/dashboard-house/indoor-camera"
-    assert payload.get("entity_id") == ("camera.renamed" if reason == "person" else None)
+guard, send_storage = repeat["sequence"]
+assert guard == {"condition": "state", "entity_id": "binary_sensor.indoor_camera_allowed", "state": "on"}
+assert send_storage["action"] == "{{ repeat.item }}" and send_storage["continue_on_error"]
+assert send_storage["data"]["message"] == "The camera reports a storage failure"
+assert send_storage["data"]["data"] == {"url": "/dashboard-house/indoor-camera", "tag": "indoor-storage"}
 
 table = load_package("dune-weaver")
 assert all("initial" not in helper for helper in table["input_boolean"].values())
@@ -422,34 +453,41 @@ with tempfile.TemporaryDirectory() as tmp:
     assert json.loads(path.read_text()) == original
 
 def check_camera(section, detail, entity, preview):
-    heading, feed, hidden = section["cards"]
-    assert feed["visibility"] == [{"condition": "state", "entity": "binary_sensor.indoor_camera_allowed", "state": "on"}]
-    assert hidden["visibility"] == [{"condition": "state", "entity": "binary_sensor.indoor_camera_allowed", "state_not": "on"}]
+    heading, feed, power = section["cards"]
+    assert "visibility" not in feed
+    assert power["entity"] == "switch.eufy_camera_power"
+    assert power["visibility"] == [{"condition":"state", "entity":power["entity"],"state":["on","off"]}]
+    assert power["tap_action"] == {"action":"toggle"}
     assert heading["heading"] == "Indoor camera"
     assert feed["type"] == "picture-entity" and feed["camera_view"] == "live" and feed["entity"] == preview
     assert feed["tap_action"] == {"action": "navigate", "navigation_path": "/dashboard-house/indoor-camera"}
     assert detail["path"] == "indoor-camera" and detail["subview"] is True
     assert detail["back_path"] == "/dashboard-house/home" and detail["type"] == "panel"
-    gate, = detail["cards"]
-    assert gate["type"] == "conditional" and gate["conditions"] == feed["visibility"]
-    stack = gate["card"]
+    stack, = detail["cards"]
     assert stack["type"] == "vertical-stack"
     live, grid = stack["cards"]
     assert live["type"] == "picture-entity" and live["entity"] == entity and live["camera_view"] == "live"
-    assert grid["type"] == "grid" and grid["columns"] == 5 and not grid["square"]
-    assert [button["name"] for button in grid["cards"]] == ["Left", "Up", "Stop", "Down", "Right"]
+    assert grid["type"] == "grid" and grid["columns"] == 4 and not grid["square"]
+    assert [button["name"] for button in grid["cards"]] == ["Left", "Up", "Down", "Right"]
     for button in grid["cards"]:
         action = button["tap_action"]
         assert action["action"] == "perform-action" and action["perform_action"] == "onvif.ptz"
         assert action["target"] == {"entity_id": entity}
         name = button["name"]
-        if name == "Stop":
-            assert action["data"] == {"move_mode": "Stop"}
-        else:
-            axis = "pan" if name in ("Left", "Right") else "tilt"
-            assert action["data"] == {
-                axis: name.upper(), "move_mode": "ContinuousMove", "continuous_duration": 0.3, "speed": 0.5
-            }
+        axis = "pan" if name in ("Left", "Right") else "tilt"
+        assert action["data"] == {
+            axis: name.upper(), "move_mode": "ContinuousMove", "continuous_duration": 0.12, "speed": 0.5
+        }
+
+
+def previous_controls(grid):
+    old = json.loads(json.dumps(grid))
+    old["columns"] = 5
+    for button in old["cards"]:
+        button["tap_action"]["data"]["continuous_duration"] = 0.3
+    stop = dict(old["cards"][0]["tap_action"], data={"move_mode": "Stop"})
+    old["cards"].insert(2, {"type": "button", "name": "Stop", "tap_action": stop})
+    return old
 
 
 assert "onvif.ptz" not in json.dumps(views[0])
@@ -507,10 +545,9 @@ with tempfile.TemporaryDirectory() as tmp:
     unchanged(valid)
     interim.unlink()
 
-    heading, feed, hidden = section["cards"]
+    heading, feed, tile = section["cards"]
     section["cards"].pop()
-    visibility = feed.pop("visibility")
-    grid = detail["cards"][0]["card"]["cards"][1]
+    grid = detail["cards"][0]["cards"][1]
     heading["heading"] = "Custom heading"
     grid["cards"][0]["tap_action"]["data"]["speed"] = 0.2
     feed.update(entity="camera.renamed", name="Custom feed", tap_action={"action": "more-info"})
@@ -518,7 +555,7 @@ with tempfile.TemporaryDirectory() as tmp:
     section["cards"].append({"type": "clock"})
     path.write_text(json.dumps(original))
     unchanged(valid)  # Removed controls.
-    section["cards"].append(grid)
+    section["cards"].append(previous_controls(grid))
     for duplicate in (feed, grid):
         section["cards"].append(duplicate)
         path.write_text(json.dumps(original))
@@ -547,13 +584,13 @@ with tempfile.TemporaryDirectory() as tmp:
         result = json.loads(path.read_text())
         migrated = result["data"]["config"]["views"].pop()
         assert migrated == detail
-        assert path.read_text().count("onvif.ptz") == 5
+        assert path.read_text().count("onvif.ptz") == 4
         assert "onvif.ptz" not in json.dumps(result)
         expected = json.loads(before)
         expected_cards = expected["data"]["config"]["views"][1]["sections"][0]["cards"]
         expected_cards.pop()
-        expected_cards.insert(2, hidden)
-        expected_cards[1].update(entity="camera.small", visibility=visibility, tap_action={
+        expected_cards.insert(2, tile)
+        expected_cards[1].update(entity="camera.small", tap_action={
             "action": "navigate", "navigation_path": "/dashboard-house/indoor-camera"})
         assert result == expected
         path.write_bytes(before)
@@ -567,14 +604,58 @@ with tempfile.TemporaryDirectory() as tmp:
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / ".storage/lovelace.dashboard_house"
     path.parent.mkdir()
+    backup = path.with_name(path.name + ".before_camera_steps")
+    old = json.loads(json.dumps(views))
+    live, grid = old[-1]["cards"][0]["cards"]
+    live["entity"] = "camera.renamed"
+    for button in grid["cards"]:
+        button["tap_action"]["target"]["entity_id"] = live["entity"]
+    old[-1]["cards"][0]["cards"][1] = previous_controls(grid)
+    buttons = old[-1]["cards"][0]["cards"][1]["cards"]
+    buttons[0]["name"] = "West"
+    buttons[1]["tap_action"]["data"]["continuous_duration"] = 0.18
+    old.append({"path": "furbo", "cards": [{"type": "clock"}]})
+    doc = {"version": 1, "key": path.name, "data": {"config": {"views": old}}}
+
+    def steps(main):
+        prepare["camera_steps"](Path(tmp), Path("dashboard.yaml"), main)
+
+    path.write_text(json.dumps(doc))
+    steps("")
+    steps("camera.other")
+    assert not backup.exists()
+    buttons[2]["tap_action"]["target"]["entity_id"] = "camera.other"
+    path.write_text(json.dumps(doc))
+    steps(live["entity"])
+    assert not backup.exists() and json.loads(path.read_text()) == doc
+    buttons[2]["tap_action"]["target"]["entity_id"] = live["entity"]
+    path.write_text(json.dumps(doc))
+    steps(live["entity"])
+    assert json.loads(backup.read_text()) == doc
+    expected = json.loads(json.dumps(doc))
+    updated_grid = expected["data"]["config"]["views"][-2]["cards"][0]["cards"][1]
+    updated_grid["columns"] = 4
+    updated_grid["cards"].pop(2)
+    for button in updated_grid["cards"]:
+        if button["name"] != "Up":
+            button["tap_action"]["data"]["continuous_duration"] = 0.12
+    assert json.loads(path.read_text()) == expected
+    path.write_text(json.dumps(doc))
+    steps(live["entity"])
+    assert json.loads(path.read_text()) == doc
+    backup.unlink()
+    old[-2]["cards"].clear()
+    path.write_text(json.dumps(doc))
+    steps(live["entity"])
+    assert not backup.exists() and json.loads(path.read_text()) == doc
+
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / ".storage/lovelace.dashboard_house"
+    path.parent.mkdir()
     backup = path.with_name(path.name + ".before_guest_mode")
     old = json.loads(json.dumps(views))
     badge = old[0]["badges"].pop()
     assert badge["entity"] == "input_boolean.guest_mode" and badge["tap_action"] == {"action": "toggle"}
-    cards_before = old[0]["sections"][-1]["cards"]
-    cards_before.pop()
-    cards_before[1].pop("visibility")
-    old[-1]["cards"][0] = old[-1]["cards"][0]["card"]
     doc = {"version": 1, "key": path.name, "data": {"config": {"views": old}}}
     path.write_text(json.dumps(doc))
     prepare["add_guest_mode"](Path(tmp), Path("dashboard.yaml"))
@@ -589,6 +670,52 @@ with tempfile.TemporaryDirectory() as tmp:
     prepare["add_guest_mode"](Path(tmp), Path("dashboard.yaml"))
     old[0]["badges"].append(badge)
     assert json.loads(path.read_text()) == doc
+
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / ".storage/lovelace.dashboard_house"
+    path.parent.mkdir()
+    backup = path.with_name(path.name + ".before_camera_power")
+    old = json.loads(json.dumps(views))
+    cards_before = old[0]["sections"][-1]["cards"]
+    cards_before.pop()
+    gate = {"condition": "state", "entity": "binary_sensor.indoor_camera_allowed", "state": "on"}
+    custom = dict(gate, entity="input_boolean.custom")
+    cards_before[1].update(visibility=[gate, custom], name="My camera")
+    old[-1]["cards"][0] = dict(type="conditional", conditions=[gate], card=old[-1]["cards"][0])
+    timer = "timer.furbo_test"
+    test = dict(condition="and", conditions=[dict(gate, state="off"),
+                dict(gate, entity="input_boolean.guest_mode", state="off"),
+                dict(gate, entity=timer, state="active")])
+    cards_before.extend([
+        dict(type="markdown", content="Camera preview hidden · Home, guest mode or presence uncertain"),
+        dict(type="tile", entity=timer, tap_action=dict(perform_action="timer.start")),
+        dict(type="tile", entity=timer, tap_action=dict(perform_action="timer.cancel")),
+        dict(type="picture-entity", entity="camera.renamed_furbo",
+             visibility=[dict(condition="or", conditions=[gate, test])]),
+        dict(type="markdown", content="Furbo test unavailable · Guest mode or occupancy unknown"),
+        dict(type="markdown", content="My notes"),
+    ])
+    doc = {"version": 1, "key": path.name, "data": {"config": {"views": old}}}
+    path.write_text(json.dumps(doc))
+    migrate_power = prepare["camera_power"]
+    migrate_power(Path(tmp), Path("dashboard.yaml"))
+    assert json.loads(backup.read_text()) == doc
+    updated = json.loads(path.read_text())["data"]["config"]["views"]
+    assert updated[-1] == views[-1]
+    _, feed, tile, furbo, furbo_power, notes = updated[0]["sections"][-1]["cards"]
+    assert feed == dict(cards_before[1], visibility=[custom])
+    assert tile == views[0]["sections"][-1]["cards"][-1]
+    assert furbo == {"entity":"camera.renamed_furbo","type":"picture-entity"}
+    assert furbo_power["entity"] == furbo_power["visibility"][0]["entity"] == "switch.furbo_camera_power"
+    assert notes == cards_before[-1]
+    old.pop()
+    old[0]["sections"].pop()
+    path.write_text(json.dumps(doc))
+    migrate_power(Path(tmp), Path("dashboard.yaml"))
+    assert json.loads(path.read_text()) == doc
+    backup.unlink()
+    migrate_power(Path(tmp), Path("dashboard.yaml"))
+    assert not backup.exists() and json.loads(path.read_text()) == doc
 
 controls = [c for c in cards if any(f["type"] == "vacuum-commands" for f in c.get("features", []))]
 assert len(controls) == 1
@@ -651,25 +778,55 @@ values, units = {}, {}
 
 
 def state_attr(entity, attr):
+    if attr == "device_class":
+        return classes.get(entity)
     if attr == "unit_of_measurement":
         return units.get(entity)
     if attr == "last_period" and entity == "sensor.appliance_daily":
         return "250"
 
 
-env.globals.update(states=values.get, state_attr=state_attr)
-meters = env.get_template("energy.jinja").module.meters
-assert len(meters) >= 3
-for period in ("today", "yesterday", "month"):
-    assert len({m.get(period, m["today"]) for m in meters}) == len(meters)
+devices, names, classes = {}, {}, {}
 
-# Isolate the three original loads, then simulate adding a native meter.
-del meters[3:]
+
+def states(entity):
+    return values.get(entity, "unknown")
+
+
+def register_plug(key, name, device=None):
+    device = device or key
+    names[device] = name
+    devices["switch." + key] = device
+    for period in ("today", "yesterday", "month"):
+        entity = f"sensor.{key}_energy_{period}"
+        devices[entity] = device
+        classes[entity] = "energy"
+        units[entity] = "kWh"
+        states.sensor.append({"entity_id": entity})
+
+
+states.sensor = [{"entity_id": "sensor.measured_energy_today"}]
+for key, name in [("washing_machine", "Washing Machine"), ("christmas_tree", "Christmas Tree"),
+                  ("living_room", "Living room")]:
+    register_plug(key, name)
+
+env.tests["match"] = lambda value, pattern: re.match(pattern, value)
+env.globals.update(
+    states=states, state_attr=state_attr, device_id=devices.get,
+    device_entities=lambda device: [k for k, v in devices.items() if v == device],
+    device_attr=lambda device, key: names.get(device) if key == "name_by_user" else None,
+)
+extras = env.get_template("energy.jinja").module.extra_meters
+for period in ("today", "yesterday", "month"):
+    assert len({meter.get(period, meter["today"]) for meter in extras}) == len(extras)
+extras.clear()
+
 for section, period in zip(sections, ["today", "yesterday", "month"], strict=True):
     ids = ["input_number.electricity_rate"] + [
         f"sensor.{plug}_energy_{period}" for plug in ("washing_machine", "christmas_tree", "living_room")
     ]
-    assert [meter[period] for meter in meters] == ids[1:]
+    assert [e["entity_id"] for e in states.sensor
+            if e["entity_id"].endswith("_" + period) and e["entity_id"] in devices] == ids[1:]
     template = env.from_string(section["cards"][1]["content"])
     values.update(zip(ids, ["0.25", "1.5", "0.02", "0"]))
     units.update(dict.fromkeys(ids[1:], "kWh"))
@@ -680,7 +837,7 @@ for section, period in zip(sections, ["today", "yesterday", "month"], strict=Tru
 
     def render():
         html = template.render().strip()
-        assert html.count("<tr>") == html.count("</tr>") == len(meters)
+        assert html.count("<tr>") == html.count("</tr>") == 3 + len(extras)
         assert html.startswith('<table role="presentation"') and "</table>" in html
         return html
 
@@ -708,7 +865,7 @@ for section, period in zip(sections, ["today", "yesterday", "month"], strict=Tru
     values[ids[3]] = "0"
     assert not re.search(r"\d+\.\d%", render()) and total.render().strip() == "€0.00 · 0.00 kWh (1/3)"
     values[ids[1]] = "1.5"
-    meters.append({"name": "Appliance", "today": "sensor.appliance_daily", "month": "sensor.appliance_month"})
+    extras.append({"name": "Appliance", "today": "sensor.appliance_daily", "month": "sensor.appliance_month"})
     values.update({"sensor.appliance_daily": "500", "sensor.appliance_month": "0.001"})
     units.update({"sensor.appliance_daily": "Wh", "sensor.appliance_month": "MWh"})
     expected = {"today": "0.500", "yesterday": "0.250", "month": "1.000"}
@@ -716,7 +873,7 @@ for section, period in zip(sections, ["today", "yesterday", "month"], strict=Tru
     units[ids[1]] = "W"
     assert "2 of 4 devices reporting" in render() and "(2/4)" in total.render()
     units[ids[1]] = "kWh"
-    meters.pop()
+    extras.pop()
 
 values["sensor.washing_machine_energy_month"] = "8"
 today, month = [env.from_string(sensor["state"]) for sensor in (sensors["measured_energy_today"], sensors["measured_energy_month"])]
@@ -726,3 +883,36 @@ values["input_number.electricity_rate"] = "unknown"
 assert month.render().strip() == "8.00 kWh (2/3)"
 values["sensor.washing_machine_energy_month"] = values["sensor.living_room_energy_month"] = "unknown"
 assert month.render().strip() == "No readings"
+
+# New plugs join the already-imported dashboard without a restart.
+for key, name in [("eufy_camera_power", "Eufy Camera Power"),
+                  ("furbo_camera_power", "Furbo & Nyx")]:
+    register_plug(key, name)
+    for period, reading in (("today", "0.5"), ("yesterday", "1.25"), ("month", "2")):
+        values[f"sensor.{key}_energy_{period}"] = reading
+devices.pop("switch.living_room")
+values["sensor.living_room_energy_today"] = "999"
+assert today.render().strip() == "2.50 kWh (3/4)"
+assert month.render().strip() == "4.00 kWh (2/4)"
+for section, reading in zip(sections, ("0.500", "1.250", "2.000"), strict=True):
+    html = env.from_string(section["cards"][1]["content"]).render()
+    assert html.count("<tr>") == 4 and "Living room" not in html
+    assert f"Furbo &amp; Nyx</b><br>{reading} kWh" in html
+    assert f"Eufy Camera Power</b><br>{reading} kWh" in html
+
+register_plug("duplicate", "Eufy Camera Power", "eufy_camera_power")
+register_plug("wrong_unit_type", "Not energy")
+classes["sensor.wrong_unit_type_energy_today"] = "power"
+register_plug("mixed", "Unrelated devices")
+devices["sensor.mixed_energy_month"] = "different"
+register_plug("incomplete", "No yesterday")
+devices.pop("sensor.incomplete_energy_yesterday")
+for key in ("duplicate", "wrong_unit_type", "mixed", "incomplete"):
+    values[f"sensor.{key}_energy_today"] = "999"
+assert today.render().strip() == "2.50 kWh (3/4)"
+extras.append({"name": "Custom", "today": "sensor.eufy_camera_power_energy_today",
+               "month": "sensor.eufy_camera_power_energy_month"})
+assert today.render().strip() == "2.50 kWh (3/4)"
+extras.clear()
+states.sensor.clear()
+assert today.render().strip() == "No readings"

@@ -24,6 +24,7 @@ in
             inputs.nixos-raspberrypi.nixosModules.sd-image
             server
             home-assistant-proxy
+            furbo
             zigbee
             qbittorrent
             arr

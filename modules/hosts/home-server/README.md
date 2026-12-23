@@ -112,6 +112,88 @@ original app or native BLE assignments. It backs up the profiles in
 `.storage/person.before_bermuda` and preserves subsequent edits in HA.
 The earlier `.storage/person.before_ble` backup remains intact.
 
+### Guest mode and the indoor camera
+
+Tap **Guest mode** on Our home to count guests as present. This survives
+restarts. The tree and Dune Weaver follow their usual occupied routines.
+Neither person's location changes. Turn it off when guests leave. The
+three-minute departure delay still applies. BLE detects devices, so
+enable guest mode for anyone staying without a tracked device.
+
+### Camera power
+
+Eufy and Furbo video and controls are available whenever the cameras have
+power. Until smart plugs are installed, both cameras can stay on at home.
+Pair each plug in HA and assign its **switch entity ID**:
+
+- `switch.eufy_camera_power` for the dining room Eufy
+- `switch.furbo_camera_power` for the living room Furbo
+
+Each power tile appears when its switch reports on or off. Missing plugs
+are skipped. The automation turns available plugs on after both people
+have been away for three minutes with guest mode off. It turns them off
+on arrival or when guest mode makes the home occupied. Unknown presence
+leaves power unchanged. A manual toggle on the plug or in HA holds until
+the next confirmed occupancy change. HA remembers each plug separately
+across restarts and checks for missed changes when the plug reconnects.
+
+The one-time migration saves `.storage/lovelace.dashboard_house.before_camera_power`
+before removing the old visibility rules and test buttons. The unused
+`timer.furbo_test` helper may be deleted through HA after migration.
+Keep the Furbo dashboard card in HA backups.
+
+### Furbo 360
+
+Keep ha-furbo, its login and dashboard edits in HA. Include the HA configuration
+in encrypted HA backups and keep the recovery key separately. The Pi manages
+the rootless bridge. HA backups do not cover the Pi's agenix file or the
+renewable session in `~/.local/share/ha-furbo/data`. Pair again after a
+fresh Pi install.
+
+1. In a private terminal run `cd ~/dotfiles/secrets` and
+   `agenix -e furbo-bridge.age`. Enter one JSON object in the editor only.
+   Use your Furbo login and a new 40-character random alphanumeric bridge token from a password
+   manager. Keep that bridge token for HA.
+
+   ```json
+   {"email":"Furbo email","password":"Furbo password","token":"bridge token"}
+   ```
+
+2. Make the encrypted file visible to the flake and test the Pi configuration.
+   Keep the encrypted file with the dotfiles for recovery.
+
+   ```nu
+   git add -N furbo-bridge.age
+   cd ~/dotfiles
+   sudo nixos-rebuild test --flake .#Home-Server
+   systemctl --user daemon-reload
+   ```
+
+3. If the earlier manual unit is installed, run
+   `systemctl --user disable --now furbo-bridge.service`. Run
+   `furbo-bridge pair` and enter any emailed code at the hidden prompt.
+   The first run builds the pinned bridge locally if needed and requires
+   internet access. Successful pairing starts `furbo.service`.
+4. In **Settings → Devices & services → Furbo → Configure**, turn off pet
+   calendar polling for the cancelled plan. Enter `http://127.0.0.1:8791`
+   and the bridge token. Leave the stream URL blank, save, reopen Configure
+   and save the suggested RTSP URL. Treat that URL as a password.
+
+The bridge runs independently of occupancy. Existing secrets still work.
+Remove the old `ha` field and revoke the old HA token if dedicated to the
+bridge after verifying the upgrade. Existing installations need
+`systemctl --user daemon-reload` and `systemctl --user restart furbo.service`
+after testing the updated system to load the new bridge code.
+
+Run `furbo-bridge route` during playback to read the current SDK session.
+LAN indicates a local connection, P2P a peer connection and relay a
+relayed connection. Cloud login is still required on all three paths.
+
+This only controls the Pi bridge. Furbo firmware and direct cloud access
+remain independent. The bridge saves no footage.
+Stop it with `systemctl --user stop furbo.service` before pairing again.
+Restart the service after rotating the agenix secret.
+
 ### Sonos
 
 Speakers send event updates back to HA on TCP port 1400 via the Pi's wired
@@ -139,7 +221,15 @@ with Today and This month tiles at the top of Our home. Tap either tile
 for the device breakdown. HA storage retains a backup of the previous
 dashboard. Subsequent UI edits are preserved.
 
-Add one entry per measured load to `meters` in `home-assistant/energy.jinja`.
+Energy costs and the Our home totals automatically include switched devices
+with matching `sensor.<name>_energy_today`, `_energy_yesterday` and
+`_energy_month` sensors. All three must be energy sensors on the same HA
+device. One set per device is counted. New compatible plugs appear without a
+restart. HA's built-in Energy dashboard has its own device list.
+
+For other meters add an entry to `extra_meters` in
+`home-assistant/energy.jinja` with `name`, `today` and `month`.
+An explicit meter takes precedence over discovery on the same device.
 Use either the appliance or its plug to avoid double counting. The dashboard
 accepts Wh, kWh and MWh. For a cumulative energy sensor, create daily and
 monthly Utility Meter helpers in HA and use their entity IDs for `today`

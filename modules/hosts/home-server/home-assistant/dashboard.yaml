@@ -222,17 +222,17 @@ views:
             tap_action:
               action: navigate
               navigation_path: /dashboard-house/indoor-camera
-            visibility: &camera_allowed
-              - condition: state
-                entity: binary_sensor.indoor_camera_allowed
-                state: "on"
-          - type: markdown
-            content: Camera preview hidden · Home, guest mode or presence uncertain
+          - type: tile
+            entity: switch.eufy_camera_power
+            name: Eufy power
+            icon: mdi:power-plug
             grid_options: *wide
+            tap_action:
+              action: toggle
             visibility:
               - condition: state
-                entity: binary_sensor.indoor_camera_allowed
-                state_not: "on"
+                entity: switch.eufy_camera_power
+                state: ["on", "off"]
 
   - title: Media
     path: media
@@ -488,81 +488,68 @@ views:
     back_path: /dashboard-house/home
     type: panel
     cards:
-      - type: conditional
-        conditions: *camera_allowed
-        card:
-          type: vertical-stack
-          cards:
-            - type: picture-entity
-              entity: &indoor_camera camera.dining_room_eufy_indoor_cam_2k_pan_tilt_profile_0
-              camera_view: live
-              show_name: false
-              show_state: false
-              tap_action:
-                action: none
-            - type: grid
-              columns: 5
-              square: false
-              cards:
-                - type: button
-                  name: Left
-                  icon: mdi:arrow-left
-                  tap_action:
-                    action: perform-action
-                    perform_action: onvif.ptz
-                    target:
-                      entity_id: *indoor_camera
-                    data:
-                      pan: LEFT
-                      move_mode: ContinuousMove
-                      speed: 0.5
-                      continuous_duration: 0.3
-                - type: button
-                  name: Up
-                  icon: mdi:arrow-up
-                  tap_action:
-                    action: perform-action
-                    perform_action: onvif.ptz
-                    target:
-                      entity_id: *indoor_camera
-                    data:
-                      tilt: UP
-                      move_mode: ContinuousMove
-                      speed: 0.5
-                      continuous_duration: 0.3
-                - type: button
-                  name: Stop
-                  icon: mdi:stop
-                  tap_action:
-                    action: perform-action
-                    perform_action: onvif.ptz
-                    target:
-                      entity_id: *indoor_camera
-                    data:
-                      move_mode: Stop
-                - type: button
-                  name: Down
-                  icon: mdi:arrow-down
-                  tap_action:
-                    action: perform-action
-                    perform_action: onvif.ptz
-                    target:
-                      entity_id: *indoor_camera
-                    data:
-                      tilt: DOWN
-                      move_mode: ContinuousMove
-                      speed: 0.5
-                      continuous_duration: 0.3
-                - type: button
-                  name: Right
-                  icon: mdi:arrow-right
-                  tap_action:
-                    action: perform-action
-                    perform_action: onvif.ptz
-                    target:
-                      entity_id: *indoor_camera
-                    data:
-                      pan: RIGHT
-                      move_mode: ContinuousMove
-                      speed: 0.5
-                      continuous_duration: 0.3
+      - type: vertical-stack
+        cards:
+          - type: picture-entity
+            entity: &indoor_camera camera.dining_room_eufy_indoor_cam_2k_pan_tilt_profile_0
+            camera_view: live
+            show_name: false
+            show_state: false
+            tap_action:
+              action: none
+          - type: grid
+            columns: 4
+            square: false
+            cards:
+              - type: button
+                name: Left
+                icon: mdi:arrow-left
+                tap_action:
+                  action: perform-action
+                  perform_action: onvif.ptz
+                  target:
+                    entity_id: *indoor_camera
+                  data:
+                    pan: LEFT
+                    move_mode: ContinuousMove
+                    speed: 0.5
+                    continuous_duration: 0.12
+              - type: button
+                name: Up
+                icon: mdi:arrow-up
+                tap_action:
+                  action: perform-action
+                  perform_action: onvif.ptz
+                  target:
+                    entity_id: *indoor_camera
+                  data:
+                    tilt: UP
+                    move_mode: ContinuousMove
+                    speed: 0.5
+                    continuous_duration: 0.12
+              - type: button
+                name: Down
+                icon: mdi:arrow-down
+                tap_action:
+                  action: perform-action
+                  perform_action: onvif.ptz
+                  target:
+                    entity_id: *indoor_camera
+                  data:
+                    tilt: DOWN
+                    move_mode: ContinuousMove
+                    speed: 0.5
+                    continuous_duration: 0.12
+              - type: button
+                name: Right
+                icon: mdi:arrow-right
+                tap_action:
+                  action: perform-action
+                  perform_action: onvif.ptz
+                  target:
+                    entity_id: *indoor_camera
+                  data:
+                    pan: RIGHT
+                    move_mode: ContinuousMove
+                    speed: 0.5
+                    continuous_duration: 0.12

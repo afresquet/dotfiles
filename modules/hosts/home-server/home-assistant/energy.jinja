@@ -1,13 +1,37 @@
-{% set meters = [
-  {'name': 'Washer', 'icon': 'mdi:washing-machine', 'today': 'sensor.washing_machine_energy_today',
-   'yesterday': 'sensor.washing_machine_energy_yesterday', 'month': 'sensor.washing_machine_energy_month'},
-  {'name': 'Christmas tree', 'icon': 'mdi:pine-tree', 'today': 'sensor.christmas_tree_energy_today',
-   'yesterday': 'sensor.christmas_tree_energy_yesterday', 'month': 'sensor.christmas_tree_energy_month'},
-  {'name': 'Living room', 'icon': 'mdi:power-plug', 'today': 'sensor.living_room_energy_today',
-   'yesterday': 'sensor.living_room_energy_yesterday', 'month': 'sensor.living_room_energy_month'}
-] %}
+{# Extra utility meters can override automatic discovery for a device. #}
+{% set extra_meters = [] %}
+{% set labels = {
+  'washing_machine': ('Washer', 'mdi:washing-machine'),
+  'christmas_tree': ('Christmas tree', 'mdi:pine-tree')
+} %}
 
 {% macro energy(period, summary=false) -%}
+  {# Discover at render time. HA caches imports across device changes. #}
+  {% set found = namespace(meters=extra_meters, devices=[]) -%}
+  {% for meter in extra_meters -%}
+    {% set found.devices = found.devices + [device_id(meter.today), device_id(meter.month)] -%}
+  {% endfor -%}
+  {% for sensor in states.sensor if sensor.entity_id.endswith('_energy_today') -%}
+    {% set today = sensor.entity_id -%}
+    {% set device = device_id(today) -%}
+    {% if device and device not in found.devices -%}
+      {% set stem = today.removesuffix('_today') -%}
+      {% set yesterday = stem ~ '_yesterday' -%}
+      {% set month = stem ~ '_month' -%}
+      {% if device_id(yesterday) == device and device_id(month) == device
+            and device_entities(device) | select('match', '^switch[.]') | list
+            and state_attr(today, 'device_class') == 'energy'
+            and state_attr(yesterday, 'device_class') == 'energy'
+            and state_attr(month, 'device_class') == 'energy' -%}
+        {% set key = stem[7:].removesuffix('_energy') -%}
+        {% set title = device_attr(device, 'name_by_user') or device_attr(device, 'name') or key | replace('_', ' ') | capitalize -%}
+        {% set name, icon = labels.get(key, (title, 'mdi:power-plug')) -%}
+        {% set found.meters = found.meters + [dict(name=name, icon=icon, today=today, yesterday=yesterday, month=month)] -%}
+        {% set found.devices = found.devices + [device] -%}
+      {% endif -%}
+    {% endif -%}
+  {% endfor -%}
+  {% set meters = found.meters -%}
   {% set rate = states('input_number.electricity_rate') | float(0) -%}
   {% set ns = namespace(total=0, count=0, rows=[]) -%}
   {% for meter in meters -%}
