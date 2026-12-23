@@ -3,9 +3,8 @@ let
   inherit (config.meta) ports;
 in
 {
-  flake.modules.darwin.monitoring =
+  flake.modules.nixos.monitoring-server =
     {
-      lib,
       config,
       pkgs,
       ...
@@ -74,20 +73,6 @@ in
       );
     in
     {
-      daemonUsers.loki = {
-        uid = 482;
-        dirs = [
-          dataDir
-          "${dataDir}/chunks"
-          "${dataDir}/rules"
-          "${dataDir}/compactor"
-        ];
-        logs = [
-          "/var/log/loki.log"
-          "/var/log/loki.err"
-        ];
-      };
-
       monitoring.datasources.loki = pkgs.writeText "loki-datasource.yaml" ''
         apiVersion: 1
         deleteDatasources:
@@ -100,30 +85,10 @@ in
             url: http://127.0.0.1:${toString port}
       '';
 
-      launchd.daemons.loki.serviceConfig = {
-        Label = "com.grafana.loki";
-        UserName = "loki";
-        GroupName = "loki";
-        ProgramArguments =
-          let
-            exe = lib.getExe' pkgs.grafana-loki "loki";
-          in
-          [
-            "/bin/sh"
-            "-c"
-            ''
-              /bin/wait4path "$0"
-              exec "$0" "$@"
-            ''
-            exe
-            "-config.file=${lokiConfig}"
-          ];
-        WorkingDirectory = dataDir;
-        RunAtLoad = true;
-        KeepAlive = true;
-        ThrottleInterval = 60;
-        StandardOutPath = "/var/log/loki.log";
-        StandardErrorPath = "/var/log/loki.err";
+      services.loki = {
+        enable = true;
+        inherit dataDir;
+        configFile = lokiConfig;
       };
     };
 }

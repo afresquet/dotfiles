@@ -9,14 +9,14 @@
 let
   inherit (config) meta;
   user = "agent";
-  home = "/Users/${user}";
+  home = "/var/lib/github-agent";
   stateDir = "${home}/state";
   port = 9871;
   funnelPort = 8443;
   funnelPath = "/github-webhook";
 in
 {
-  flake.modules.darwin.github-agent =
+  flake.modules.nixos.github-agent =
     {
       lib,
       config,
@@ -28,11 +28,12 @@ in
       secrets = config.age.secrets;
       ca = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
 
-      # What the agents' shell commands find. nix comes from Determinate's
-      # profile, so it's the daemon's own version.
       tools =
         with pkgs;
         [
+          config.nix.package
+          bubblewrap
+          socat
           bashInteractive
           coreutils
           curl
@@ -49,7 +50,7 @@ in
           ripgrep
         ]
         ++ cfg.packages;
-      path = "${lib.makeBinPath tools}:/nix/var/nix/profiles/default/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+      path = lib.makeBinPath tools;
 
       agent = config.agents.${cfg.agent};
 
@@ -58,8 +59,8 @@ in
         "/run/agenix"
         "/var/run/agenix"
         "/var/run/agenix.d"
-        "/private/var/run/agenix.d"
-        "/Users/${config.system.primaryUser}"
+        "/run/agenix.d"
+        "/home"
       ]
       ++ lib.concatMap (name: map (dir: "${home}/${dir}") config.agents.${name}.privatePaths) (
         lib.remove cfg.agent (lib.attrNames config.agents)
@@ -70,11 +71,8 @@ in
         "${home}/.cache"
       ];
       # nix asks the daemon, which builds and fetches outside the sandbox.
-      # Seatbelt matches the resolved path, and
-      # /nix/var/nix/daemon-socket/socket links to the /var/run one.
       unixSockets = [
         "/nix/var/nix/daemon-socket/socket"
-        "/private/var/run/nix-daemon.socket"
         # sccache's per-user server, which Rust dev shells point
         # RUSTC_WRAPPER at (SCCACHE_SERVER_UDS).
         "${home}/.cache/sccache/server.sock"
@@ -237,13 +235,11 @@ in
     in
     {
       imports = [
-        inputs.agenix.darwinModules.default
-        self.modules.darwin.claude
-        self.modules.darwin.codex
-        self.modules.darwin.antigravity-cli
-        self.modules.darwin.allowed-unfree
-        self.modules.darwin.daemon-users
-        self.modules.darwin.tailscale
+        inputs.agenix.nixosModules.default
+        self.modules.nixos.claude
+        self.modules.nixos.codex
+        self.modules.nixos.antigravity-cli
+        self.modules.nixos.allowed-unfree
       ];
 
       options.githubAgent = {
@@ -342,19 +338,13 @@ in
       config = {
         allowedUnfree = agent.unfree;
 
-        daemonUsers.${user} = {
-          uid = 483;
+        users.groups.${user} = { };
+        users.users.${user} = {
           inherit home;
-          dirs = [
-            home
-            cfg.reposDir
-            stateDir
-            "${home}/.cache"
-          ];
-          logs = [
-            "/var/log/github-agent.log"
-            "/var/log/github-agent.err"
-          ];
+          isSystemUser = true;
+          group = user;
+          createHome = true;
+          homeMode = "0700";
         };
 
         age.secrets =
@@ -383,57 +373,56 @@ in
           valaxor
         ];
 
-        launchd.daemons.github-agent.serviceConfig = {
-          Label = "com.github-agent";
-          UserName = user;
-          GroupName = user;
-          ProgramArguments = [
-            "/bin/sh"
-            "-c"
-            ''
-              /bin/wait4path "$0"
-              exec "$0" "$@"
-            ''
-            (lib.getExe dispatcher)
-            "${configFile}"
+        systemd.services.github-agent = {
+          description = "GitHub dispatcher";
+          after = [ "network-online.target" ];
+          wants = [ "network-online.target" ];
+          wantedBy = [ "multi-user.target" ];
+          unitConfig.ConditionFileNotEmpty = [
+            secrets.github-agent.path
+            secrets.github-webhook.path
           ];
-          EnvironmentVariables = {
+          environment = {
             HOME = home;
             SSL_CERT_FILE = ca;
           };
-          WorkingDirectory = home;
-          RunAtLoad = true;
-          KeepAlive = true;
-          ThrottleInterval = 60;
-          StandardOutPath = "/var/log/github-agent.log";
-          StandardErrorPath = "/var/log/github-agent.err";
+          serviceConfig = {
+            User = user;
+            Group = user;
+            WorkingDirectory = home;
+            ExecStart = "${lib.getExe dispatcher} ${configFile}";
+            Restart = "on-failure";
+            RestartSec = 60;
+            UMask = "0077";
+            PrivateTmp = true;
+            ProtectHome = true;
+            ProtectSystem = "strict";
+            ReadWritePaths = [ home ];
+            NoNewPrivileges = true;
+          };
         };
 
-        # Funnel exposes only the webhook path. The node needs HTTPS and the
-        # funnel capability in the tailnet policy.
-        launchd.daemons.github-agent-funnel.serviceConfig = {
-          Label = "com.github-agent.funnel";
-          ProgramArguments = [
-            "/bin/sh"
-            "-c"
-            ''
-              /bin/wait4path "$0"
-              for _ in $(seq 60); do
-                if "$0" status --peers=false >/dev/null 2>&1; then
-                  exec "$0" funnel --bg --yes --https=${toString funnelPort} \
-                    --set-path=${funnelPath} http://127.0.0.1:${toString port}
-                fi
-                sleep 5
-              done
-              exit 1
-            ''
-            tailscale
+        systemd.services.github-agent-funnel = {
+          description = "Expose the GitHub App webhook";
+          wantedBy = [ "multi-user.target" ];
+          partOf = [ "github-agent.service" ];
+          requires = [
+            "github-agent.service"
+            "tailscaled.service"
           ];
-          RunAtLoad = true;
-          KeepAlive.SuccessfulExit = false;
-          ThrottleInterval = 60;
-          StandardOutPath = "/var/log/github-agent-funnel.log";
-          StandardErrorPath = "/var/log/github-agent-funnel.log";
+          after = [
+            "github-agent.service"
+            "tailscaled.service"
+          ];
+          unitConfig.ConditionFileNotEmpty = [
+            secrets.github-agent.path
+            secrets.github-webhook.path
+          ];
+          serviceConfig = {
+            ExecStart = "${tailscale} funnel --https=${toString funnelPort} --set-path=${funnelPath} http://127.0.0.1:${toString port}";
+            Restart = "on-failure";
+            RestartSec = 60;
+          };
         };
       };
     };

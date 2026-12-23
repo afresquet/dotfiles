@@ -3,7 +3,7 @@ let
   inherit (config.meta) ports;
 in
 {
-  flake.modules.darwin.monitoring =
+  flake.modules.nixos.monitoring-server =
     {
       lib,
       config,
@@ -14,7 +14,6 @@ in
     let
       cfg = config.monitoring;
       port = ports.prometheus;
-      dataDir = "/var/lib/prometheus";
       retention = "90d";
       scrapeInterval = "15s";
       inherit (piConfig.monitoring) targetHost;
@@ -60,7 +59,6 @@ in
         svc: lib.optional (svc.probePath != null) "https://${svc.host}${svc.probePath}"
       ) (lib.attrValues piConfig.reverseProxy.services);
 
-      prometheusConfig = pkgs.writeText "prometheus.yml" (builtins.toJSON cfg.scrapeConfig);
     in
     {
       options.monitoring.scrapeConfig = lib.mkOption {
@@ -133,15 +131,6 @@ in
       };
 
       config = {
-        daemonUsers.prometheus = {
-          uid = 480;
-          dirs = [ dataDir ];
-          logs = [
-            "/var/log/prometheus.log"
-            "/var/log/prometheus.err"
-          ];
-        };
-
         monitoring.datasources.prometheus = pkgs.writeText "prometheus-datasource.yaml" ''
           apiVersion: 1
           # Drop any pre-existing entry first; if it was provisioned before we
@@ -158,37 +147,24 @@ in
               isDefault: true
         '';
 
-        launchd.daemons.prometheus.serviceConfig = {
-          Label = "com.prometheus.prometheus";
-          UserName = "prometheus";
-          GroupName = "prometheus";
-          # launchd can start before /nix mounts. Use the system shell to wait for
-          # the executable so launchd doesn't penalize repeated startup failures.
-          ProgramArguments =
-            let
-              exe = lib.getExe' pkgs.prometheus "prometheus";
-            in
-            [
-              "/bin/sh"
-              "-c"
-              ''
-                /bin/wait4path "$0"
-                exec "$0" "$@"
-              ''
-              exe
-              "--config.file=${prometheusConfig}"
-              "--storage.tsdb.path=${dataDir}"
-              "--storage.tsdb.retention.time=${retention}"
-              "--web.listen-address=${cfg.bindAddress}:${toString port}"
-              "--web.external-url=https://${piConfig.reverseProxy.services.prometheus.host}/"
-            ];
-          WorkingDirectory = dataDir;
-          RunAtLoad = true;
-          KeepAlive = true;
-          ThrottleInterval = 60;
-          StandardOutPath = "/var/log/prometheus.log";
-          StandardErrorPath = "/var/log/prometheus.err";
+        services.prometheus = {
+          enable = true;
+          inherit port;
+          listenAddress = cfg.bindAddress;
+          configText = builtins.toJSON cfg.scrapeConfig;
+          # The HA bearer token is supplied by agenix only at runtime.
+          checkConfig = "syntax-only";
+          stateDir = "prometheus";
+          retentionTime = retention;
+          extraFlags = [ "--storage.tsdb.retention.size=22GB" ];
+          webExternalUrl = "https://${piConfig.reverseProxy.services.prometheus.host}/";
         };
+        systemd.services.prometheus.serviceConfig.ExecStartPre =
+          let
+            inherit (config.services.prometheus) package configText;
+            file = pkgs.writeText "prometheus.yml" configText;
+          in
+          "${lib.getExe' package.cli "promtool"} check config ${file}";
       };
     };
 }

@@ -3,7 +3,7 @@ let
   inherit (config.meta) ports;
 in
 {
-  flake.modules.darwin.monitoring =
+  flake.modules.nixos.monitoring-server =
     {
       lib,
       config,
@@ -152,16 +152,36 @@ in
         }
       );
 
+      # Grafana parses contact points even when rule evaluation is disabled.
+      alertsEnabled = config.services.grafana.settings.unified_alerting.enabled or true;
       grafanaProvisioning = pkgs.linkFarm "grafana-provisioning" (
         lib.mapAttrsToList (key: path: {
           name = "datasources/${key}.yaml";
           inherit path;
         }) cfg.datasources
-        ++ lib.mapAttrsToList (key: path: {
-          name = "alerting/${key}.yaml";
-          inherit path;
-        }) (cfg.grafanaAlerting // { rules = alertRules; })
+        ++ (
+          if alertsEnabled then
+            lib.mapAttrsToList (key: path: {
+              name = "alerting/${key}.yaml";
+              inherit path;
+            }) (cfg.grafanaAlerting // { rules = alertRules; })
+          else
+            [
+              {
+                name = "alerting";
+                path = pkgs.emptyDirectory;
+              }
+            ]
+        )
         ++ [
+          {
+            name = "plugins";
+            path = pkgs.emptyDirectory;
+          }
+          {
+            name = "access-control";
+            path = pkgs.emptyDirectory;
+          }
           {
             name = "dashboards/dashboards.yaml";
             path = pkgs.writeText "dashboards-provider.yaml" ''
@@ -178,26 +198,6 @@ in
         ]
       );
 
-      grafanaConfig = pkgs.writeText "grafana.ini" ''
-        [paths]
-        data = ${dataDir}/data
-        logs = ${dataDir}/logs
-        plugins = ${dataDir}/plugins
-        provisioning = ${grafanaProvisioning}
-
-        [server]
-        http_addr = ${cfg.bindAddress}
-        http_port = ${toString port}
-        domain = ${piConfig.reverseProxy.services.grafana.host}
-        root_url = https://${piConfig.reverseProxy.services.grafana.host}/
-
-        [users]
-        allow_sign_up = false
-
-        [analytics]
-        reporting_enabled = false
-        check_for_updates = false
-      '';
     in
     {
       options.monitoring = {
@@ -240,76 +240,45 @@ in
           internal = true;
           description = ''
             `KEY=value` files loaded into Grafana's environment at start, for
-            provisioning files to reference as `''${KEY}`. Grafana waits for
-            each to exist, since agenix decrypts them at boot.
+            provisioning files to reference as `''${KEY}`.
           '';
         };
       };
 
       config = {
-        daemonUsers.grafana = {
-          uid = 481;
-          dirs = [
-            dataDir
-            "${dataDir}/data"
-            "${dataDir}/logs"
-            "${dataDir}/plugins"
+        services.grafana = {
+          enable = true;
+          inherit dataDir;
+          declarativePlugins = with pkgs.grafanaPlugins; [
+            prometheus
+            loki
           ];
-          logs = [
-            "/var/log/grafana.log"
-            "/var/log/grafana.err"
-          ];
+          settings = {
+            # Grafana 13 still ships the built-in Canvas panel.
+            "plugin.canvas".as_external = false;
+            # Keep the encryption key stable across Grafana upgrades.
+            security.secret_key = "$__file{${dataDir}/secret-key}";
+            paths = {
+              data = "${dataDir}/data";
+              logs = "${dataDir}/logs";
+              provisioning = grafanaProvisioning;
+            };
+            server = {
+              http_addr = cfg.bindAddress;
+              http_port = port;
+              domain = piConfig.reverseProxy.services.grafana.host;
+              root_url = "https://${piConfig.reverseProxy.services.grafana.host}/";
+            };
+            users.allow_sign_up = false;
+            analytics = {
+              reporting_enabled = false;
+              check_for_updates = false;
+            };
+          };
         };
-
-        launchd.daemons.grafana.serviceConfig = {
-          Label = "com.grafana.grafana";
-          UserName = "grafana";
-          GroupName = "grafana";
-          ProgramArguments =
-            let
-              exe = lib.getExe' pkgs.grafana "grafana";
-            in
-            [
-              "/bin/sh"
-              "-c"
-              (
-                ''
-                  /bin/wait4path "$0"
-                ''
-                # wait4path only wakes on mounts. Poll for secrets written later by agenix.
-                + lib.concatMapStrings (
-                  f:
-                  let
-                    qf = lib.escapeShellArg f;
-                  in
-                  ''
-                    i=0
-                    while [ ! -r ${qf} ]; do
-                      i=$((i + 1))
-                      if [ "$i" -ge 60 ]; then
-                        echo "grafana: timed out waiting for ${f}" >&2
-                        exit 1
-                      fi
-                      sleep 1
-                    done
-                    set -a; . ${qf}; set +a
-                  ''
-                ) cfg.grafanaEnvironmentFiles
-                + ''
-                  exec "$0" "$@"
-                ''
-              )
-              exe
-              "server"
-              "--config=${grafanaConfig}"
-              "--homepath=${pkgs.grafana}/share/grafana"
-            ];
-          WorkingDirectory = "${dataDir}/data";
-          RunAtLoad = true;
-          KeepAlive = true;
-          ThrottleInterval = 60;
-          StandardOutPath = "/var/log/grafana.log";
-          StandardErrorPath = "/var/log/grafana.err";
+        systemd.services.grafana = {
+          unitConfig.ConditionFileNotEmpty = "${dataDir}/secret-key";
+          serviceConfig.EnvironmentFile = lib.optionals alertsEnabled cfg.grafanaEnvironmentFiles;
         };
       };
     };

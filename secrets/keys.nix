@@ -12,7 +12,7 @@
   # Host keys — contents of /etc/ssh/ssh_host_ed25519_key.pub on each box.
   alvaroDesktopHost = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDN3fAAWJ0exzIxDA/Gwu9erAqXMbsCfG7CUEmytEyIL root@nixos";
   alvaroLaptopHost = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJVARisSHq5IBG8KSsvc/Y/mK5zqeDx6T8U42UeucTa/ root@nixos";
-  alvarosMacMiniHost = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKmN5zXL7GZE3xyEb8x7HZbkgIPwfYU9XJJbCNzalU5l";
+  alvarosMacMiniHost = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHqmxBzi8XL1Wa/5tqHmn0643vrbEiBP+NYrmMNaltYH root@Alvaros-Mac-mini";
   homeServerHost = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIuuks01ZK/bEG97kAtPtnNqqgoSkl3vE177nSr3NX2U root@Home-Server";
   # Generated before the install and copied in by nixos-anywhere
   # (--extra-files), so the first boot can already decrypt its secrets.

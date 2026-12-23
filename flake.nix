@@ -22,6 +22,8 @@
     };
     # Keep the Pi's stable nixpkgs pin to reuse its binary cache.
     nixos-raspberrypi.url = "github:nvmd/nixos-raspberrypi";
+    # Keep the Mini's kernel, firmware and boot integration on the installed release.
+    aurora.url = "github:aurora-silicon/nixos-aurora/199800e9fba9b277add7109f0f001e3568a2aaf1";
     home-manager = {
       url = "github:nix-community/home-manager";
       inputs.nixpkgs.follows = "nixpkgs";

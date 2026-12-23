@@ -23,10 +23,10 @@
       };
     };
 
-  flake.modules.darwin.codex =
+  flake.modules.nixos.codex =
     { lib, pkgs, ... }:
     {
-      imports = [ self.modules.darwin.agents ];
+      imports = [ self.modules.nixos.agents ];
 
       agents.codex = {
         package = pkgs.codex;

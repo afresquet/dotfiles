@@ -169,10 +169,10 @@
       };
     };
 
-  flake.modules.darwin.claude =
+  flake.modules.nixos.claude =
     { lib, pkgs, ... }:
     {
-      imports = [ self.modules.darwin.agents ];
+      imports = [ self.modules.nixos.agents ];
 
       agents.claude = {
         package = pkgs.claude-code;
@@ -227,7 +227,7 @@
                     commit = "";
                     pr = "";
                   };
-                  # Claude's file tools aren't Seatbelt-sandboxed; keep them out
+                  # Claude's built-in file tools bypass the shell sandbox; keep them out
                   # of denied paths and the daemon's own gitconfig.
                   permissions.deny =
                     lib.concatMap (p: [

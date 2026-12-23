@@ -1,42 +1,19 @@
-# Preserve ~/.fuck_data_brokers across migrations. Losing the records
-# causes duplicate deletion requests. See README.md for initial setup.
-{ inputs, self, ... }:
-let
-  secretPath = "/run/agenix/data-brokers";
-in
+# Preserve the request history to avoid sending duplicate deletion requests.
+{ self, ... }:
 {
-  flake.modules.darwin.data-brokers =
-    { config, ... }:
+  flake.modules.nixos.data-brokers =
     {
-      imports = [
-        self.modules.darwin.agent-telegram
-        self.modules.darwin.homebrew
-        inputs.agenix.darwinModules.default
-      ];
-
-      # Bridge starts itself at login (its "Open on startup" setting, on by
-      # default); the Mac mini logs in automatically.
-      homebrew.casks = [ "protonmail-bridge" ];
-
-      # FDB_SIMPLELOGIN_API_KEY=, FDB_SMTP_USER= and FDB_SMTP_PASS= lines (the
-      # Bridge login, which IMAP reuses).
-      age.secrets.data-brokers = {
-        file = ../../secrets/data-brokers.age;
-        owner = config.system.primaryUser;
-        mode = "0400";
-      };
-    };
-
-  flake.modules.homeManager.data-brokers =
-    {
-      lib,
       config,
       pkgs,
+      lib,
       ...
     }:
     let
-      package = pkgs.fuck-data-brokers;
-
+      user = "data-brokers";
+      home = "/var/lib/${user}";
+      history = "${home}/.fuck_data_brokers";
+      package = self.packages.${pkgs.stdenv.hostPlatform.system}.fuck-data-brokers;
+      bridge = config.services.protonmail-bridge.package;
       # Limit batches to avoid SimpleLogin throttling. Read replies with inbox
       # because auto --inbox marks unhandled replies as seen without showing them.
       routine = pkgs.writeShellApplication {
@@ -49,20 +26,19 @@ in
         text = ''
           set -a
           # shellcheck source=/dev/null
-          . ${secretPath}
+          . "$CREDENTIALS_DIRECTORY/brokers"
           set +a
           fdb=${lib.getExe package}
-          seen=${config.home.homeDirectory}/.fuck_data_brokers/.telegram
+          seen=${home}/.fuck_data_brokers/.telegram
 
           notify() {
             (
               set -a
               # shellcheck source=/dev/null
-              . ${config.agentTelegram.envFile}
-              curl -fsS --max-time 30 -o /dev/null \
-                "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
-                --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
-                --data-urlencode "text=$(printf '%s' "$1" | head -c 4000)"
+              . "$CREDENTIALS_DIRECTORY/telegram"
+              curl -qfs --max-time 30 -o /dev/null \
+                --config <(printf 'url = "https://api.telegram.org/bot%s/sendMessage"\ndata-urlencode = "chat_id=%s"\n' "$TELEGRAM_BOT_TOKEN" "$TELEGRAM_CHAT_ID") \
+                --data-urlencode "text@-" < <(printf '%s' "$1" | head -c 4000)
             ) || echo "data-brokers: Telegram message failed"
           }
 
@@ -75,7 +51,6 @@ in
           }
 
           auto=$("$fdb" auto --limit 5 --send 2>&1) && failed= || failed=1
-          echo "$auto"
           errors=$(grep -iE 'not refreshed|not read|nothing was sent|refused|error' <<<"$auto" | grep -v 'HTTP 429' || true)
           # SimpleLogin's rate limit stops the run with an error too; that one
           # is expected and its letters go out next time.
@@ -90,36 +65,131 @@ in
           echo "$complaints" >"$seen/complaints"
 
           if inbox=$("$fdb" inbox 2>&1); then
-            echo "$inbox"
             [ "$inbox" = "No new replies." ] || notify "Data broker replies:
 
           $inbox"
           else
-            echo "$inbox"
             once inbox-error "Data brokers inbox failed:
           $inbox"
           fi
         '';
       };
-      log = "${config.home.homeDirectory}/Library/Logs/data-brokers.log";
+      isolation = {
+        User = user;
+        Group = user;
+        WorkingDirectory = home;
+        UMask = "0077";
+        PrivateTmp = true;
+        ProtectHome = true;
+        ProtectSystem = "strict";
+        ReadWritePaths = [ home ];
+        NoNewPrivileges = true;
+        CapabilityBoundingSet = "";
+      };
+      # Bridge binds localhost. Reserve the configured IMAP and SMTP ports
+      # for its own account, including during interactive setup.
+      mailFirewall = pkgs.writeShellApplication {
+        name = "data-brokers-firewall";
+        runtimeInputs = [ pkgs.iptables ];
+        text = ''
+          rule=(-o lo -p tcp -m multiport --dports "1143,1025" -m owner ! --uid-owner data-brokers -j REJECT)
+          for tool in iptables ip6tables; do
+            if [[ "$1" == start ]]; then
+              "$tool" -w -C OUTPUT "''${rule[@]}" 2>/dev/null || "$tool" -w -I OUTPUT 1 "''${rule[@]}"
+            else
+              "$tool" -w -D OUTPUT "''${rule[@]}" || true
+            fi
+          done
+        '';
+      };
     in
     {
-      imports = [ self.modules.homeManager.agent-telegram ];
-
-      home.packages = [ package ];
-
-      launchd.agents.data-brokers = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
-        enable = true;
-        config = {
-          ProgramArguments = [
-            "/bin/sh"
-            "-c"
-            ''/bin/wait4path "$0" && exec "$0" "$@"''
-            (lib.getExe routine)
+      imports = [ self.modules.nixos.agent-telegram ];
+      users.groups.${user} = { };
+      users.users.${user} = {
+        inherit home;
+        group = user;
+        isSystemUser = true;
+        createHome = true;
+        homeMode = "0700";
+      };
+      environment.systemPackages = [
+        bridge
+        pkgs.pass
+        pkgs.gnupg
+        package
+      ];
+      age.secrets = {
+        data-brokers = {
+          file = ../../secrets/data-brokers.age;
+          owner = "root";
+          mode = "0400";
+        };
+        # Never source a shell file owned by the interactive user.
+        data-brokers-telegram = {
+          file = config.agentTelegram.secretFile;
+          owner = "root";
+          mode = "0400";
+        };
+      };
+      systemd.services = {
+        data-brokers-firewall = {
+          description = "Limit Bridge mail ports to the broker account";
+          wantedBy = [ "multi-user.target" ];
+          after = [ "firewall.service" ];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            ExecStart = "${lib.getExe mailFirewall} start";
+            ExecStop = "${lib.getExe mailFirewall} stop";
+          };
+        };
+        protonmail-bridge = {
+          description = "Proton Mail Bridge for data brokers";
+          wantedBy = [ "multi-user.target" ];
+          requires = [ "data-brokers-firewall.service" ];
+          wants = [ "network-online.target" ];
+          after = [
+            "data-brokers-firewall.service"
+            "network-online.target"
           ];
-          StartInterval = 900;
-          StandardOutPath = log;
-          StandardErrorPath = log;
+          unitConfig.ConditionFileNotEmpty = "${home}/.password-store/.gpg-id";
+          environment.HOME = home;
+          path = [
+            pkgs.pass
+            pkgs.gnupg
+          ];
+          serviceConfig = isolation // {
+            ExecStart = "${lib.getExe bridge} --noninteractive";
+            Restart = "on-failure";
+            RestartSec = 30;
+          };
+        };
+        data-brokers = {
+          description = "Process data broker replies and requests";
+          after = [ "protonmail-bridge.service" ];
+          requisite = [ "protonmail-bridge.service" ];
+          unitConfig.ConditionFileNotEmpty = map (file: "${history}/${file}") [
+            "state.json"
+            "mail.json"
+            "cert.pem"
+          ];
+          environment.HOME = home;
+          serviceConfig = isolation // {
+            Type = "oneshot";
+            ExecStart = lib.getExe routine;
+            LoadCredential = [
+              "brokers:${config.age.secrets.data-brokers.path}"
+              "telegram:${config.age.secrets.data-brokers-telegram.path}"
+            ];
+          };
+        };
+      };
+      systemd.timers.data-brokers = {
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnActiveSec = "15min";
+          OnUnitInactiveSec = "15min";
         };
       };
     };

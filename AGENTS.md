@@ -2,7 +2,8 @@
 
 Guidance for AI agents working in this repository. It is a Nix flake that
 configures six machines: two NixOS desktops, a Raspberry Pi home server,
-Dad’s NixOS server (no home config), a Mac mini and a work MacBook, both on nix-darwin. `README.md` has the
+Dad’s NixOS server (no home config), a Mac mini on Aurora NixOS and a work
+MacBook on nix-darwin. `README.md` has the
 host table and layout overview; this file is about how to change things
 without breaking them.
 
@@ -124,7 +125,7 @@ modules/
   meta.nix              flake-level values any file can read (tailnet,
                         wallpaper, SSH public keys)
   roles/                aspects that are sets of other aspects:
-                        nixos.{base,desktop,server}, darwin.base,
+                        nixos.{core,base,desktop,server}, darwin.base,
                         homeManager.{base,desktop,linux-desktop}
   hosts/<host>/         one folder per machine: <host>.nix (its system and
                         home configurations), hardware-configuration.nix,
@@ -210,8 +211,8 @@ which publishes a module for each platform it touches through flake-parts'
 - **Optional integrations** are their own small aspect that imports both
   sides and wires them together, and a host includes it. No aspect checks
   whether another is present (no `options ? x`, no
-  `config.services.x.enable` guards): `monitoring-telegram` imports
-  `monitoring` and `agent-telegram` and routes Grafana alerts to Telegram.
+  `config.services.x.enable` guards): `monitoring-server-telegram` imports
+  `monitoring-server` and `agent-telegram` and routes Grafana alerts to Telegram.
 - **One aspect, several files**: a big aspect can be split; every file that
   defines `flake.modules.<class>.<name>` adds to the same aspect (see
   monitoring).
@@ -225,7 +226,7 @@ which publishes a module for each platform it touches through flake-parts'
   `meta.agent`) from the `agents` registry (`modules/ai/agents/`), and nothing
   in them names an agent. Each agent's own aspect (`claude.nix`, `codex.nix`,
   `antigravity-cli.nix`) adds its entry, `agents.<name>`: in home-manager how
-  it answers Telegram, in darwin its package, credentials, default model,
+  it answers Telegram, in NixOS its package, credentials, default model,
   confinement and transcript format. `sessions.py` in the registry builds the
   command for a session of any of them. A new agent is its aspect's entry
   plus a session function, and the modules import its aspect.
@@ -253,28 +254,30 @@ which publishes a module for each platform it touches through flake-parts'
 
 | Aspect | Imports | Used by |
 |--------|---------|---------|
-| `nixos.base` | allowed-unfree, primary-user, auto-upgrade, cachix, nh, nix-settings, avahi, bluetooth, locale, network, nushell, rex, ssh, tailscale; the overlays | every NixOS host |
+| `nixos.core` | allowed-unfree, primary-user, auto-upgrade, nh, nix-settings, locale, network, nushell, rex, ssh and the additions overlay | every NixOS host |
+| `nixos.base` | core, cachix, avahi, bluetooth, tailscale and the modifications overlay | desktops, Pi and Dad’s server |
 | `nixos.desktop` | `base`, GUI programs, gaming, audio, SDDM, Hyprland, ... | desktop, laptop |
 | `nixos.server` | `base`, pihole, caddy, dashboard, monitoring | the Pi (its apps are listed in its host file) |
-| `darwin.base` | Determinate Nix and its shared settings, cachix, nushell, rex (the app, a Homebrew cask), the overlays, stateVersion and platform | both Macs |
+| `darwin.base` | Determinate Nix and its shared settings, cachix, nushell, rex (the app, a Homebrew cask), the overlays, stateVersion and platform | work MacBook |
 | `homeManager.base` | terminal tooling, shells, dotfiles-sync | every home, the Pi included |
-| `homeManager.desktop` | `base`, Stylix, alacritty, kitty, insomnia | every graphical home, Macs included |
+| `homeManager.desktop` | `base`, Stylix, alacritty, kitty, insomnia | every graphical home |
 | `homeManager.linux-desktop` | `desktop`, Hyprland and its programs, auto-upgrade | desktop, laptop |
 
-`darwin.base` holds only what both Macs actually run: Tailscale,
-auto-upgrade, the Telegram bot and agenix secrets are the Mac mini's, listed
-in its host file; the work MacBook is updated by hand.
+The Mini combines `apple-silicon`, `core` and `mac-mini` in that order to
+preserve package and cache precedence. Its `tailscale-client` aspect sets
+the operator and leaves enrollment and Tailscale SSH to the operator.
+The work MacBook is updated by hand.
 
 ### Hosts
 
 `modules/hosts/<host>/<host>.nix` defines `flake.nixosConfigurations.<host>` (or
 `darwinConfigurations`) and `flake.homeConfigurations."<user>@<host>"`
 directly with `nixpkgs.lib.nixosSystem` (`nixos-raspberrypi.lib.nixosSystem`
-for the Pi), `nix-darwin.lib.darwinSystem` and
+for the Pi and Aurora's pinned nixpkgs for the Mini),
+`nix-darwin.lib.darwinSystem` and
 `home-manager.lib.homeManagerConfiguration`. There are no `specialArgs`:
-modules get `inputs` and `self` from the file they are written in. Each
-configuration is one inline module that imports its aspects and sets what is
-particular to the machine:
+modules get `inputs` and `self` from the file they are written in. Host
+modules import their aspects and set what is particular to the machine:
 
 - system: `networking.hostName`, `system.primaryUser`, the user's
   description and authorized keys, hardware;
@@ -347,15 +350,12 @@ Containers import `self.modules.nixos.podman`, which runs them under podman
 and auto-updates every one from its registry tag, so images must be fully
 qualified (`docker.io/...`).
 
-The monitoring aspect itself is spread over `modules/homelab/monitoring/`:
-several files define `flake.modules.nixos.monitoring` or
-`flake.modules.darwin.monitoring`, and the definitions merge into one
-aspect. `monitoring.nix` holds the shared options, the Caddy/dashboard
-entries and firewall (nixos) and the agenix secrets, `piConfig` and
-activation dirs (darwin); `exporters.nix` and `alloy.nix` add the Pi's
-exporters and log shipping; `prometheus.nix`, `grafana.nix` and `loki.nix`
-the Mac mini's daemons; `options.nix` is the separate `monitoring-options`
-aspect; `dashboards/` holds the JSON that services point at.
+The Pi imports `nixos.monitoring` and the Mini imports
+`nixos.monitoring-server-telegram` from `modules/homelab/monitoring/`.
+The server aspect uses `piConfig` and provides Prometheus, Grafana and
+Loki. The Pi and Dad's server share `monitoring-agent` for exporters,
+log shipping and alerts. `options.nix` declares the shared monitoring
+options. Service dashboards live under `dashboards/`.
 
 ### Workspaces
 
@@ -395,18 +395,17 @@ holds public keys only; aspects and hosts read them as `config.meta.keys`.
   `postActivation.text` with `lib.mkAfter`.
 - launchd daemons that run Nix store binaries wrap `ProgramArguments` in
   `/bin/sh -c '/bin/wait4path "$0" && exec "$0" "$@"'` because `/nix` mounts
-  late at boot. Copy the pattern from `modules/homelab/monitoring/{prometheus,grafana,loki}.nix`.
+  late at boot. See `modules/homelab/obsidian-livesync.nix`.
 - Apps that only ship as a signed macOS bundle are Homebrew casks: the aspect
   imports `self.modules.darwin.homebrew` and appends to `homebrew.casks`.
   Homebrew itself is installed by hand and updated on every activation.
-- The Mac mini is headless; changes to it are applied over Screen Sharing or
-  SSH by the user. The system-wide `programs.nh` (with its cleanup timer) is
+- The Mac mini is headless. The user applies changes over SSH. The system-wide `programs.nh` (with its cleanup timer) is
   NixOS-only; every home also has `nh` as a home-manager
   package.
 - Home-manager is standalone everywhere (not the NixOS module). It
   instantiates nixpkgs itself, which is why NixOS and home-manager keep
   separate unfree lists.
-- Nushell is every machine's login shell (`nixos.nushell`; on the Macs
+- Nushell is every machine's login shell (`nixos.nushell`; on the MacBook
   `darwin.nushell` only lists it in /etc/shells and the user ran `chsh`,
   because nix-darwin sets shells only for `knownUsers`). Nothing hands off
   from bash or zsh: Rex starts the login shell in its panes and resumes

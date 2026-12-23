@@ -2,7 +2,7 @@
 
 Nix flake for every machine I use: two NixOS desktops, a Raspberry Pi
 home server, Dad’s headless NixOS server, a headless Mac mini and a work
-MacBook. Both Macs run nix-darwin.
+MacBook. The Mini runs Aurora NixOS and the MacBook runs nix-darwin.
 
 | Host | Platform | System config | Home config |
 |------|----------|---------------|-------------|
@@ -10,7 +10,7 @@ MacBook. Both Macs run nix-darwin.
 | `Alvaro-Laptop` (Framework 13) | NixOS, x86_64 | `nixosConfigurations.Alvaro-Laptop` | `homeConfigurations."afresquet@Alvaro-Laptop"` |
 | `Home-Server` (Raspberry Pi 5) | NixOS, aarch64 | `nixosConfigurations.Home-Server` | `homeConfigurations."pi@Home-Server"` |
 | `Dad-Server` | NixOS, x86_64 | `nixosConfigurations.Dad-Server` | None (system only) |
-| `Alvaros-Mac-mini` | nix-darwin, aarch64 | `darwinConfigurations.Alvaros-Mac-mini` | `homeConfigurations."afresquet@Alvaros-Mac-mini"` |
+| `Alvaros-Mac-mini` | Aurora NixOS, aarch64 | `nixosConfigurations.Alvaros-Mac-mini` | `homeConfigurations."afresquet@Alvaros-Mac-mini"` |
 | `mac-afresquet` (work MacBook) | nix-darwin, aarch64 | `darwinConfigurations.mac-afresquet` | `homeConfigurations."alvaro.fresquet@mac-afresquet"` |
 
 ## Layout
@@ -26,10 +26,11 @@ and `flake.nix` only lists inputs.
   `flake.modules.{nixos,darwin,homeManager}.<name>`. There are no enable
   options: a machine has an aspect because its configuration imports it.
   Aspects import what they depend on; optional pairings are small
-  integration aspects of their own (`monitoring-telegram`).
-- `modules/roles/` holds aspects that group others: `nixos.base`,
+  integration aspects of their own (`monitoring-server-telegram`).
+- `modules/roles/` groups shared aspects into `nixos.core` (all NixOS hosts),
+  `nixos.base` (adds LAN discovery, Bluetooth and managed Tailscale),
   `nixos.desktop`, `nixos.server` (the Pi's infrastructure), `darwin.base`
-  (both Macs), `homeManager.base` (every home, the Pi included),
+  (work MacBook), `homeManager.base` (every home, the Pi included),
   `homeManager.desktop` (every graphical home) and
   `homeManager.linux-desktop` (Hyprland).
 - `modules/hosts/<host>/<host>.nix` builds a machine's system and home
@@ -39,7 +40,7 @@ and `flake.nix` only lists inputs.
   wallpaper, SSH public keys).
 - The Pi's services contribute to each other through
   `reverseProxy.services`, `dashboard.services`, `monitoring.exporters` and
-  `monitoring.dashboards`. The Mac's monitoring reads the Pi's evaluated
+  `monitoring.dashboards`. The Mini's monitoring reads the Pi's evaluated
   config (`piConfig`) to build its Prometheus and Grafana provisioning.
 - `pkgs/` are custom packages exposed as `packages.<system>` and through the
   `additions` overlay; `overlays/` holds patches to nixpkgs packages, each of
@@ -82,8 +83,8 @@ on each box.
 
 `nix fmt` formats with nixfmt, shfmt and friends; `nix flake check` also runs
 statix, deadnix, shellcheck and actionlint (via treefmt-nix) and evaluates every
-configuration. `nix run .#iets -- build .#checks` also runs the six regression
-checks for the agents, checkout sync, upgrade gate, backups and monitoring.
+configuration. `nix run .#iets -- build .#checks` also runs regression
+checks for the agents, hosts, checkout sync, upgrade gate, backups and monitoring.
 
 ## Unattended updates
 
@@ -91,6 +92,30 @@ The checkout sync timer only fast-forwards a clean `main` tracking
 `origin/main`. Resolve divergent history manually. The weekly dependency
 update must still be based on the tested tip of `main` when it publishes.
 If the branch moves, run the workflow again against the new tip.
+
+## Mac mini
+
+[Alvaros-Mac-mini](modules/hosts/mac-mini/mac-mini.nix) runs headless Aurora
+NixOS. Its boot configuration uses the installed disk UUIDs and Aurora's
+pinned kernel and firmware. The system and Home Manager check the published
+flake lock every four hours. System updates do not reboot the Mini.
+
+The Mini and Pi use the shared dotfiles Cachix cache for builds from
+GitHub Actions. The Mini also pulls FHS development builds from the
+Pi's Attic cache.
+
+The firewall restricts remote access to Prometheus, Loki and Grafana to the
+tailnet. The Pi proxies Prometheus and Grafana over HTTPS.
+Grafana reads its encryption key from `/var/lib/grafana/secret-key`
+and routes alerts to Telegram. Back up the key with the database.
+Manage planned downtime with Grafana silences that match the affected
+instance labels.
+
+The [GitHub dispatcher](modules/ai/github-agent/README.md#first-deploy)
+and Funnel run as system services. Telegram and Obsidian LiveSync run
+under the primary user's systemd manager with lingering enabled. LiveSync
+requires `~/Obsidian/Alvaro/.obsidian` and both `db` and `settings.json`
+under `~/.local/share/livesync`. Keep one Telegram poller per bot.
 
 ## Coding agents
 
@@ -110,8 +135,24 @@ agent turn reports the interruption so you can check what ran before retrying.
 
 ## Data broker setup on the Mac mini
 
-Keep `~/.fuck_data_brokers` when migrating the machine. It tracks which
-brokers have already received requests. For a fresh installation, run
+The `data-brokers` account owns `/var/lib/data-brokers/.fuck_data_brokers`.
+Back up the request history to prevent duplicate deletion requests.
+The timer runs every 15 minutes and can send real email. Stop the timer
+and let any active run finish before changing accounts or credentials.
+
+Check that `data-brokers-firewall.service` is active. As `data-brokers`,
+initialize `pass` with a dedicated passwordless GPG key and run
+`protonmail-bridge --cli` to log in. Anyone with access to this account
+or a copy of both the key and store can unlock Bridge. Keep backups encrypted.
+Confirm loopback IMAP on 1143 and SMTP on 1025. Use the PEM certificate
+exported by this Bridge. Update the Bridge credentials and
+rotate the SimpleLogin token in `secrets/data-brokers.age` on a trusted
+desktop, then deploy. Systemd loads credentials from root-owned agenix files.
+
+Start `protonmail-bridge.service` and verify its certificate and both
+logins after an unattended reboot before starting `data-brokers.timer`.
+
+For a fresh installation, run as `data-brokers`
 `fuck-data-brokers setup` with the Proton mailbox marked reply-only and
 the addresses known to brokers listed separately. Configure Proton Mail
 Bridge with `fuck-data-brokers setup --mail bridge` using its local ports

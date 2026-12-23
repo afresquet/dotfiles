@@ -235,12 +235,6 @@ in
             ];
           };
 
-          # Packages built and signed on the Mac mini (its `secret-key-files`).
-          # The nixos-raspberrypi cache comes with its `lib.nixosSystem`.
-          nix.settings.extra-trusted-public-keys = [
-            "alvaros-mac-mini-1:giqVho0+L/l5+xMGZSyys7ntJxXAD+ga/zH/kELChBY="
-          ];
-
           system.stateVersion = "25.05";
         }
       )

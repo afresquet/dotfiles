@@ -192,8 +192,16 @@ def antigravity_session(agent, phase, prompt, cwd, out, schema, write, protect):
     spec = agent["phases"][phase]
     settings = json.loads(json.dumps(spec["sandbox"]))
     fs = settings["filesystem"]
+    guard = []
     if spec["write"]:
+        # Linux srt cannot allow individual sockets. Only relax its blanket
+        # block when the trusted Landlock launcher runs before the agent.
+        sockets = spec.get("unixSockets", [])
+        if phase != "implementer" or len(sockets) != 2 or not os.path.isabs(spec.get("socketGuard", "")):
+            raise ValueError("Invalid implementer socket policy")
+        guard = [spec["socketGuard"], *sockets]
         fs["allowWrite"] += [str(cwd), *write]
+    settings.setdefault("network", {})["allowAllUnixSockets"] = bool(guard)
     fs["denyWrite"] += protect
     settings_file, schema_file = out / f"{phase}-sandbox.json", out / f"{phase}-schema.json"
     settings_file.write_text(json.dumps(settings))
@@ -201,6 +209,7 @@ def antigravity_session(agent, phase, prompt, cwd, out, schema, write, protect):
     Path(agent["sandboxTmp"]).mkdir(parents=True, exist_ok=True)
     cmd = [
         agent["sandboxExe"], "-s", str(settings_file), "--",
+        *guard,
         agent["exe"],
         *model_args(agent),
         "--output-format", "stream-json",

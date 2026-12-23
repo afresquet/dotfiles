@@ -2,7 +2,7 @@
 
 A GitHub App (bot `valaxor[bot]`) that works on issues and PRs labelled
 `agent` in every repo it's installed on. It runs on the Mac mini:
-`github_agent.py` is the dispatcher, a launchd daemon running as the `agent`
+`github_agent.py` is the dispatcher, a systemd service running as the `agent`
 user, and `github-agent.nix` is the module that configures it. This file
 covers setting it up, using it, what a repo can expect from it, and running
 it.
@@ -121,8 +121,8 @@ provider also needs its own login, separate from the Telegram user's.
 
 | Provider | GitHub credentials |
 | --- | --- |
-| `antigravity` | Run the login command below once. It uses `agy login --no-browser` and file storage under `/Users/agent/.gemini` because the daemon has no login keychain. |
-| `codex` | `codex-agent-auth.age` seeds `/Users/agent/.codex/auth.json`. Codex refreshes that copy. Use the login command below to replace a stale login by device auth. |
+| `antigravity` | Run the login command below once. It uses `agy login --no-browser` and file storage under `/var/lib/github-agent/.gemini` because the daemon has no login keychain. |
+| `codex` | `codex-agent-auth.age` seeds `/var/lib/github-agent/.codex/auth.json`. Codex refreshes that copy. Use the login command below to replace a stale login by device auth. |
 | `claude` | Put the output of `claude setup-token` in `claude-agent-token.age` and redeploy to rotate it. |
 
 After applying the system on the mini, run these from your terminal.
@@ -141,23 +141,32 @@ through the coordinator sandbox in a temporary Git repository. It does
 not contact GitHub. Each Git step has a 10-second limit and the sandboxed
 model probe has a 90-second limit. Failures report categories without
 printing provider output. Jobs waiting for credentials retry during hourly
-reconciliation. Check `/var/log/github-agent.err` for daemon errors.
+reconciliation. Check `journalctl -u github-agent` for daemon errors.
 
-Antigravity runs inside sandbox-runtime so the implementer can reach the
-Nix daemon socket on macOS. Its commands share access to the active Google
-login and localhost ports. The other providers' state directories are denied.
+Antigravity runs inside sandbox-runtime. Its commands share access to the
+active Google login. The other providers' state directories are denied.
+On Linux, sandbox-runtime ignores individual Unix socket paths. The
+coordinator keeps its blanket socket block. The implementer starts through
+`socket-guard`, which applies Landlock before executing Antigravity.
+The host needs Landlock ABI 9 or newer. A missing Nix socket or a failure
+to apply the policy prevents the implementer from starting.
 
 ### Tailscale Funnel
 
 The tailnet policy must grant `funnel` to the Mac mini, with HTTPS
-certificates enabled. The `github-agent-funnel` daemon reapplies the Funnel
-at boot.
+certificates enabled. At boot, `github-agent-funnel.service` starts after
+the dispatcher and Tailscale. It exposes only `/github-webhook` on port
+8443 and follows dispatcher restarts.
 
 ### First deploy
 
-Creating the `agent` user makes nix-darwin's `dscl` wait on a macOS privacy
-(TCC) dialog. Approve it over Screen Sharing; it only appears when the user
-is created or deleted.
+The dispatcher and Funnel start automatically when the GitHub App key
+and webhook secret are present. Starting the dispatcher can reconcile
+GitHub issues even without Funnel. Keep both services stopped during
+maintenance of `/var/lib/github-agent`. Check the `agent` account's
+permissions, worktree paths, hooks and pending items before restarting.
+Run the auth probe and verify filesystem, network and socket confinement.
+Check the local listener and the App's webhook URL before accepting jobs.
 
 ## What a repo can expect
 
@@ -166,7 +175,7 @@ written for an assistant next to the owner are read for unattended use: the
 issue counts as the request to commit, and commands it would hand over
 (sudo, deploys, rebuilds) are listed in the PR body instead of run.
 
-Both agents' shell commands run in the coding agent's sandbox (Seatbelt):
+Verify both agents' Linux sandbox policies before allowing jobs:
 
 - **Writes:** only under the repos and `~/.cache`. These variables point
   there: `XDG_CACHE_HOME`, `CARGO_HOME`, `GOPATH`, `GOCACHE`,
@@ -179,8 +188,11 @@ Both agents' shell commands run in the coding agent's sandbox (Seatbelt):
 - **Network:** only to `allowedDomains` (GitHub, the npm, PyPI, crates.io
   and Go registries, cache.nixos.org, `*.cachix.org`). Add a repo's own
   hosts there.
-- **Unix sockets:** the Nix daemon (so `nix build` and `nix develop` work;
-  builds run outside the sandbox) and `~/.cache/sccache/server.sock`.
+- **Unix sockets:** the Antigravity implementer may connect to the Nix
+  daemon and an existing `~/.cache/sccache/server.sock`. The guard pins
+  those sockets at launch. A replacement needs a new session. Processes
+  in the same Landlock domain can use their own sockets. Nix builds run
+  through the host daemon outside the agent sandbox.
 - **Hidden:** the secrets, your home directory and the coding agent's
   credentials.
 - **Tools:** `PATH` has git, coreutils, ripgrep, jq, curl and Nix. Anything
@@ -199,8 +211,7 @@ of a large Rust repo has to fit in that.
   sub-issues, PR comments, reviews and edits; no code or workflows, so it
   can't push or merge). It decrypts `github-agent.age` with your own age identity
   (`VALAXOR_IDENTITY`, default `~/.ssh/id_ed25519`).
-- **Logs:** `/var/log/github-agent.{log,err}` and
-  `/var/log/github-agent-funnel.log`.
+- **Logs:** `journalctl -u github-agent -u github-agent-funnel`.
 - **Files:** clones live in `~agent/repos/<owner>/<repo>/`: `.bare`, `main`,
   and one `issue-<n>` / `pr-<n>` worktree per item. Each item's run logs
   (context, transcripts) live in `~agent/state/<owner>/<repo>/<n>/`.
@@ -212,7 +223,5 @@ of a large Rust repo has to fit in that.
   mini). Each item runs its own coordinator and implementer, so that many
   agent sessions can run in parallel. They all draw on the same
   account's limits.
-- **Memory:** on the Mac mini (16 GiB), the agents share memory with
-  Determinate's Linux builder VM. The VM runs only during a Linux build and
-  is set to 12 GiB. Four busy agents plus a Linux build is more than the Mac
-  has, so it swaps.
+- **Memory:** agents and native ARM builds share 16 GiB with monitoring
+  and media services. Check memory pressure before increasing concurrency.

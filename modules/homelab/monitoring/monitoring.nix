@@ -59,17 +59,16 @@ in
       };
     };
 
-  flake.modules.darwin.monitoring =
+  flake.modules.nixos.monitoring-server =
     {
       lib,
       config,
-      pkgs,
       ...
     }:
     {
       imports = [
-        inputs.agenix.darwinModules.default
-        self.modules.darwin.daemon-users
+        inputs.agenix.nixosModules.default
+        self.modules.nixos.primary-user
       ];
 
       options.monitoring = {
@@ -78,8 +77,7 @@ in
           default = "0.0.0.0";
           readOnly = true;
           description = ''
-            Address Prometheus / Grafana / Loki bind to. Default exposes them
-            on the tailnet so Caddy on the Pi can reverse-proxy them and log
+            Address Prometheus / Grafana / Loki bind to. Firewall restricts access to the tailnet so Caddy on the Pi can reverse-proxy them and log
             shippers can reach Loki.
           '';
         };
@@ -108,51 +106,11 @@ in
           owner = config.system.primaryUser;
         };
 
-        environment.systemPackages = [ pkgs.export-grafana-dashboard ];
-
-        # Prometheus and Loki lack authentication. Restrict the listeners to
-        # loopback and Tailscale without changing unrelated firewall rules.
-        environment.etc =
-          let
-            portList = lib.concatMapStringsSep ", " toString [
-              ports.grafana
-              ports.prometheus
-              ports.loki
-            ];
-          in
-          {
-            "pf.anchors/org.nixos.monitoring".text = ''
-              monitoring_ports = "{ ${portList} }"
-              pass in quick on lo0 proto tcp to any port $monitoring_ports
-              pass in quick proto tcp from { 127.0.0.0/8, ::1, 100.64.0.0/10, fd7a:115c:a1e0::/48 } to any port $monitoring_ports
-              block drop in quick proto tcp to any port $monitoring_ports
-            '';
-            "pf.monitoring.conf".text = ''
-              include "/etc/pf.conf"
-              anchor "org.nixos.monitoring"
-              load anchor "org.nixos.monitoring" from "/etc/pf.anchors/org.nixos.monitoring"
-            '';
-          };
-
-        # Reload on every activation and at boot (after /nix mounts, since
-        # /etc/pf.monitoring.conf links into /etc/static).
-        launchd.daemons.monitoring-pf.serviceConfig = {
-          Label = "org.nixos.monitoring-pf";
-          ProgramArguments = [
-            "/bin/sh"
-            "-c"
-            ''
-              /bin/wait4path /etc/pf.monitoring.conf
-              /sbin/pfctl -Ef /etc/pf.monitoring.conf
-            ''
-          ];
-          RunAtLoad = true;
-          StandardOutPath = "/var/log/monitoring-pf.log";
-          StandardErrorPath = "/var/log/monitoring-pf.log";
-        };
-        system.activationScripts.postActivation.text = lib.mkAfter ''
-          /sbin/pfctl -Ef /etc/pf.monitoring.conf
-        '';
+        networking.firewall.interfaces.tailscale0.allowedTCPPorts = [
+          ports.grafana
+          ports.prometheus
+          ports.loki
+        ];
       };
     };
 }

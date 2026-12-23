@@ -1,4 +1,10 @@
-{ self, lib, ... }:
+{
+  inputs,
+  self,
+  lib,
+  config,
+  ...
+}:
 {
   perSystem =
     { pkgs, self', ... }:
@@ -15,8 +21,23 @@
             ${script}
             touch "$out"
           '';
-      inherit (self.darwinConfigurations.Alvaros-Mac-mini.config) monitoring agents;
-      telegramAgents = self.homeConfigurations."afresquet@Alvaros-Mac-mini".config.agents;
+      miniSystem = self.nixosConfigurations.Alvaros-Mac-mini.config;
+      inherit (miniSystem) monitoring agents;
+      miniHome = self.homeConfigurations."afresquet@Alvaros-Mac-mini".config;
+      darwinHome = inputs.home-manager.lib.homeManagerConfiguration {
+        pkgs = self.darwinConfigurations.mac-afresquet.pkgs;
+        modules = [
+          {
+            imports = with self.modules.homeManager; [
+              base
+              agent-telegram
+              obsidian-livesync
+            ];
+            agentTelegram.hostName = "test";
+          }
+        ];
+      };
+      telegramAgents = miniHome.agents;
       alerts = lib.concatMap (
         host:
         lib.mapAttrsToList (name: a: {
@@ -30,9 +51,216 @@
     in
     {
       checks = {
+        mini-storage-tests =
+          let
+            inherit (miniSystem) fileSystems;
+            layout = miniSystem.aurora.imageLayout;
+            devices = lib.mapAttrs (_: fs: fs.device) fileSystems;
+          in
+          assert
+            devices == {
+              "/" = "/dev/disk/by-uuid/${layout.rootUUID}";
+              "/home" = devices."/";
+              "/boot" = "/dev/disk/by-uuid/${layout.bootUUID}";
+              "/boot/efi" = "/dev/disk/by-uuid/${layout.efiUUID}";
+            };
+          assert fileSystems."/boot".fsType == "ext4";
+          assert !(miniSystem.systemd.services ? qbittorrent);
+          assert !(miniSystem.systemd.services ? atticd);
+          json "mini-storage-tests" devices;
+        mini-services-tests =
+          let
+            system = miniSystem;
+            quiet =
+              (self.nixosConfigurations.Alvaros-Mac-mini.extendModules {
+                modules = [ { services.grafana.settings.unified_alerting.enabled = lib.mkForce false; } ];
+              }).config;
+            home = miniHome;
+            inherit (system.networking) firewall;
+            inherit (home.systemd.user) services timers;
+            broker = system.systemd.services.data-brokers;
+            bridge = system.systemd.services.protonmail-bridge;
+            timer = system.systemd.timers.data-brokers;
+            inherit (config.meta) ports;
+          in
+          assert lib.all
+            (
+              port:
+              lib.elem port firewall.interfaces.tailscale0.allowedTCPPorts
+              && !(lib.elem port firewall.allowedTCPPorts)
+            )
+            [
+              ports.prometheus
+              ports.loki
+              ports.grafana
+            ];
+          assert lib.all (name: lib.elem "multi-user.target" system.systemd.services.${name}.wantedBy) [
+            "prometheus"
+            "loki"
+            "grafana"
+          ];
+          assert system.services.grafana.settings.server.http_addr == "0.0.0.0";
+          assert system.services.grafana.settings.unified_alerting.enabled;
+          assert
+            system.systemd.services.grafana.serviceConfig.EnvironmentFile == [
+              system.age.secrets.grafana-telegram.path
+            ];
+          assert system.age.secrets.grafana-telegram.owner == "grafana";
+          assert system.monitoring.grafanaAlerting ? telegram;
+          assert quiet.systemd.services.grafana.serviceConfig.EnvironmentFile == [ ];
+          assert
+            quiet.services.grafana.settings.paths.provisioning
+            != system.services.grafana.settings.paths.provisioning;
+          assert system.services.grafana.settings.plugins.preinstall_disabled;
+          assert
+            map (plugin: plugin.pname) system.services.grafana.declarativePlugins == [
+              "prometheus"
+              "loki"
+            ];
+          assert system.services.prometheus.stateDir == "prometheus";
+          assert system.services.prometheus.checkConfig == "syntax-only";
+          assert lib.hasInfix "promtool check config "
+            system.systemd.services.prometheus.serviceConfig.ExecStartPre;
+          assert !(system.systemd.services.prometheus.unitConfig ? ConditionPathIsDirectory);
+          assert system.services.loki.dataDir == "/var/lib/loki";
+          assert !(system.systemd.services.loki.unitConfig ? ConditionPathIsDirectory);
+          assert system.services.grafana.settings.paths.data == "/var/lib/grafana/data";
+          assert
+            system.systemd.services.grafana.unitConfig.ConditionFileNotEmpty == "/var/lib/grafana/secret-key";
+          assert
+            services.livesync.Unit.ConditionPathIsDirectory == [
+              "${home.home.homeDirectory}/Obsidian/Alvaro/.obsidian"
+              "${home.xdg.dataHome}/livesync/db"
+            ];
+          assert
+            services.livesync.Unit.ConditionFileNotEmpty == "${home.xdg.dataHome}/livesync/settings.json";
+          assert
+            !(
+              services ? data-brokers || timers ? data-brokers || system.systemd.user.services ? protonmail-bridge
+            );
+          assert system.users.users.data-brokers.homeMode == "0700";
+          assert system.users.users.data-brokers.isSystemUser;
+          assert system.age.secrets.data-brokers.owner == "root";
+          assert system.age.secrets.data-brokers-telegram.owner == "root";
+          assert lib.all
+            (
+              s:
+              s.serviceConfig.User == "data-brokers"
+              && s.serviceConfig.ProtectHome
+              && s.serviceConfig.NoNewPrivileges
+              && s.serviceConfig.ProtectSystem == "strict"
+              && s.serviceConfig.ReadWritePaths == [ "/var/lib/data-brokers" ]
+            )
+            [
+              broker
+              bridge
+            ];
+          assert !(bridge.unitConfig ? ConditionPathExists);
+          assert bridge.unitConfig.ConditionFileNotEmpty == "/var/lib/data-brokers/.password-store/.gpg-id";
+          assert lib.elem "data-brokers-firewall.service" bridge.requires;
+          assert
+            broker.serviceConfig.LoadCredential == [
+              "brokers:/run/agenix/data-brokers"
+              "telegram:/run/agenix/data-brokers-telegram"
+            ];
+          assert !(broker.unitConfig ? ConditionPathExists);
+          assert
+            broker.unitConfig.ConditionFileNotEmpty == [
+              "/var/lib/data-brokers/.fuck_data_brokers/state.json"
+              "/var/lib/data-brokers/.fuck_data_brokers/mail.json"
+              "/var/lib/data-brokers/.fuck_data_brokers/cert.pem"
+            ];
+          assert timer.timerConfig.OnUnitInactiveSec == "15min";
+          assert timer.timerConfig.OnActiveSec == "15min";
+          assert timer.wantedBy == [ "timers.target" ];
+          assert !(timer.unitConfig ? ConditionPathExists);
+          assert !(services.livesync.Unit ? ConditionPathExists);
+          assert !(services.telegram.Unit ? ConditionPathExists);
+          assert services.telegram.Unit.ConditionFileNotEmpty == "/run/agenix/agent-telegram";
+          assert broker.requisite == [ "protonmail-bridge.service" ];
+          assert system.systemd.services.github-agent.serviceConfig.ProtectHome;
+          assert
+            system.systemd.services.github-agent.unitConfig.ConditionFileNotEmpty == [
+              "/run/agenix/github-agent"
+              "/run/agenix/github-webhook"
+            ];
+          assert
+            let
+              funnel = system.systemd.services.github-agent-funnel;
+            in
+            lib.elem "multi-user.target" funnel.wantedBy
+            &&
+              funnel.unitConfig.ConditionFileNotEmpty
+              == system.systemd.services.github-agent.unitConfig.ConditionFileNotEmpty
+            && lib.elem "github-agent.service" funnel.partOf
+            && lib.all (unit: lib.elem unit funnel.requires && lib.elem unit funnel.after) [
+              "github-agent.service"
+              "tailscaled.service"
+            ]
+            && lib.hasSuffix "--https=8443 --set-path=/github-webhook http://127.0.0.1:9871" funnel.serviceConfig.ExecStart;
+          assert services.telegram.Install.WantedBy == [ "default.target" ];
+          json "mini-services-tests" [
+            system.system.build.toplevel.drvPath
+            home.home.activationPackage.drvPath
+          ];
+        mac-mini-tests =
+          let
+            mini = self.nixosConfigurations.Alvaros-Mac-mini.config;
+            dad = self.nixosConfigurations.Dad-Server.config;
+            pi = self.nixosConfigurations.Home-Server.config;
+            caches = settings: (settings.substituters or [ ]) ++ (settings.extra-substituters or [ ]);
+            trusted =
+              settings: (settings.trusted-public-keys or [ ]) ++ (settings.extra-trusted-public-keys or [ ]);
+            owner = mini.users.users.${mini.system.primaryUser};
+            home = self.homeConfigurations."afresquet@Alvaros-Mac-mini".config;
+          in
+          assert mini.nixpkgs.hostPlatform.system == "aarch64-linux";
+          assert !(self.darwinConfigurations ? Alvaros-Mac-mini);
+          assert lib.elem "https://attic.${config.meta.domain}/fhs" mini.nix.settings.extra-substituters;
+          assert lib.any (lib.hasPrefix "fhs:") mini.nix.settings.extra-trusted-public-keys;
+          assert (mini.nix.settings.secret-key-files or [ ]) == [ ];
+          assert !(lib.elem "https://nixos-raspberrypi.cachix.org" (caches mini.nix.settings));
+          assert !(lib.any (lib.hasPrefix "nixos-raspberrypi.cachix.org-1:") (trusted mini.nix.settings));
+          assert !(lib.any (lib.hasPrefix "alvaros-mac-mini-1:") (trusted pi.nix.settings));
+          assert lib.all
+            (
+              host:
+              lib.elem "https://afresquet-dotfiles.cachix.org" (caches host.nix.settings)
+              && lib.any (lib.hasPrefix "afresquet-dotfiles.cachix.org-1:") (trusted host.nix.settings)
+            )
+            [
+              mini
+              pi
+            ];
+          assert mini.aurora.desktop == "minimal" && !mini.aurora.firstboot.passwordHooks;
+          assert mini.fileSystems."/".fsType == "btrfs";
+          assert mini.fileSystems."/boot/efi".fsType == "vfat";
+          assert owner.uid == 1000 && lib.elem "wheel" owner.extraGroups;
+          assert home.home.username == mini.system.primaryUser;
+          assert home.home.homeDirectory == owner.home;
+          assert lib.elem config.meta.keys.alvaroDesktop owner.openssh.authorizedKeys.keys;
+          assert lib.elem "multi-user.target" mini.systemd.services.sshd.wantedBy;
+          assert lib.elem 22 mini.networking.firewall.allowedTCPPorts;
+          assert !mini.services.openssh.settings.PasswordAuthentication;
+          assert mini.services.tailscale.enable && mini.services.tailscale.openFirewall;
+          assert mini.services.tailscale.authKeyFile == null;
+          assert mini.services.tailscale.extraUpFlags == [ ];
+          assert mini.services.tailscale.extraSetFlags == [ "--operator=${mini.system.primaryUser}" ];
+          assert !(mini.age.secrets ? tailscale-auth);
+          assert !mini.services.avahi.enable;
+          assert lib.elem "--ssh" pi.services.tailscale.extraSetFlags;
+          assert pi.services.tailscale.authKeyFile == pi.age.secrets.tailscale-auth.path;
+          assert mini.system.autoUpgrade.enable && !mini.system.autoUpgrade.allowReboot;
+          assert mini.system.autoUpgrade.flake == "${config.meta.repo}#Alvaros-Mac-mini";
+          assert mini.systemd.services.nixos-upgrade.serviceConfig ? ExecCondition;
+          assert home.autoUpgrade.configuration == "afresquet@Alvaros-Mac-mini";
+          assert home.systemd.user.services.home-manager-auto-upgrade.Service ? ExecCondition;
+          assert home.systemd.user.timers.home-manager-auto-upgrade.Timer.Persistent;
+          assert lib.elem dad.monitoring.serverHost dad.networking.hosts."100.112.167.16";
+          test "mac-mini-tests" [ ] "";
         livesync-tests =
           let
-            home = self.homeConfigurations."afresquet@Alvaros-Mac-mini".config;
+            home = darwinHome.config;
             agent = home.launchd.agents.livesync.config;
             args = agent.ProgramArguments;
             guard = lib.replaceStrings [ "/bin/wait4path" ] [ "test -x" ] (builtins.elemAt args 2);
@@ -108,6 +336,13 @@
         github-agent-tests =
           test "github-agent-tests" [ pkgs.python3 pkgs.python3Packages.flake8 pkgs.git ]
             ''
+              ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+                export SOCKET_GUARD=${
+                  pkgs.runCommandCC "test-socket-guard" { } ''
+                    $CC -O2 -Wall -Wextra -Werror ${../ai/agents/socket-guard.c} -o "$out"
+                  ''
+                }
+              ''}
               ln -s ${../ai/agents/sessions.py} agent_sessions.py
               export PYTHONPATH="$PWD:${../ai/github-agent}"
               flake8 -j1 --ignore E501 ${../ai/github-agent}/*.py agent_sessions.py

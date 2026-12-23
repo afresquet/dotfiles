@@ -3,28 +3,33 @@ let
   inherit (config) meta;
 in
 {
-  flake.modules.nixos.base = {
+  flake.modules.nixos.core = {
     imports = with self.modules.nixos; [
       allowed-unfree
       primary-user
       auto-upgrade
-      cachix
       nh
       nix-settings
-      avahi
-      bluetooth
       locale
       network
       nushell
       rex
       ssh
+    ];
+
+    nixpkgs.overlays = [ self.overlays.additions ];
+  };
+
+  flake.modules.nixos.base = {
+    imports = with self.modules.nixos; [
+      core
+      cachix
+      avahi
+      bluetooth
       tailscale
     ];
 
-    nixpkgs.overlays = [
-      self.overlays.additions
-      self.overlays.modifications
-    ];
+    nixpkgs.overlays = [ self.overlays.modifications ];
   };
 
   flake.modules.homeManager.base =

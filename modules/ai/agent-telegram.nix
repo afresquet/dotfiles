@@ -178,6 +178,7 @@ in
           systemd.user.services.${session} = {
             Unit = {
               Description = "${agent.name} session connected to Telegram";
+              ConditionFileNotEmpty = cfg.envFile;
               After = [ "rex.service" ];
               Wants = [ "rex.service" ];
             };

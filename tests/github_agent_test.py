@@ -3,9 +3,11 @@ import os
 import pwd
 import shutil
 import signal
+import socket
 import subprocess
 import agent_sessions
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch, Mock
@@ -74,6 +76,64 @@ class Tests(unittest.TestCase):
                 self.assertIn('"/protected" = "read"', " ".join(cmd))
                 Path(cmd[cmd.index("--output-last-message") + 1]).write_text(json.dumps(dict(expected, replies=None)))
             self.assertEqual(read(transcript), expected)
+
+    def test_antigravity_socket_policy(self):
+        sandbox = dict(filesystem=dict(allowWrite=[], denyWrite=[]), network=dict(allowAllUnixSockets=True))
+        writer = dict(sandbox=sandbox, write=True, socketGuard="/guard", unixSockets=["/daemon", "/cache"])
+        provider = dict(name="antigravity", model=None, exe="agy", sandboxExe="srt", sandboxTmp="tmp",
+                        phases=dict(coordinator=dict(sandbox=sandbox, write=False), implementer=writer))
+
+        def launch(phase):
+            cmd, *_ = agent_sessions.session(provider, phase, "test", ".", Path.cwd(), {}, [], [])
+            enabled = json.loads(Path(cmd[2]).read_text())["network"]["allowAllUnixSockets"]
+            return enabled, cmd[4:cmd.index("agy")]
+
+        self.assertEqual(launch("implementer"), (True, ["/guard", "/daemon", "/cache"]))
+        self.assertEqual(launch("coordinator"), (False, []))
+        for field in ("socketGuard", "unixSockets"):
+            with patch.dict(writer):
+                del writer[field]
+                with self.assertRaises(ValueError):
+                    launch("implementer")
+
+    if sys.platform == "linux":
+        def test_socket_guard(self):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                for name in ("daemon", "cache", "unrelated"):
+                    listener = socket.socket(socket.AF_UNIX)
+                    self.addCleanup(listener.close)
+                    listener.bind(str(root / name))
+                    listener.listen(4)
+
+                def run(cache, script=""):
+                    return subprocess.run([os.environ["SOCKET_GUARD"], root / "daemon", root / cache,
+                                           sys.executable, "-c", script], cwd=tmp, capture_output=True)
+
+                probe = run("cache", """
+import errno, socket
+for name in ("daemon", "cache", "unrelated"):
+    with socket.socket(socket.AF_UNIX) as client:
+        try:
+            client.connect(name)
+        except OSError as exc:
+            assert name == "unrelated" and exc.errno in (errno.EACCES, errno.EPERM)
+        else:
+            assert name != "unrelated"
+""")
+                if b"requires Landlock ABI" in probe.stderr:
+                    self.assertNotEqual(probe.returncode, 0)
+                    return
+                self.assertEqual(probe.returncode, 0, probe.stderr)
+                self.assertEqual(run("missing").returncode, 0)
+                (root / "link").symlink_to("unrelated")
+                self.assertNotEqual(run("link").returncode, 0)
+                (root / "plain").touch()
+                self.assertNotEqual(run("plain").returncode, 0)
+                (root / "hardlink").hardlink_to(root / "unrelated")
+                self.assertNotEqual(run("hardlink").returncode, 0)
+                (root / "daemon").unlink()
+                self.assertNotEqual(run("cache").returncode, 0)
 
     def test_sandbox_check(self):
         sandbox = dict(filesystem=dict(allowWrite=[], denyWrite=[], denyRead=["/run/agenix"]))

@@ -1,7 +1,12 @@
 { self, ... }:
 {
   flake.modules.homeManager.antigravity-cli =
-    { config, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     {
       imports = [
         self.modules.homeManager.agents
@@ -22,19 +27,28 @@
         memory = "notes.md in this directory";
         telegram = {
           channel = false;
-          session = config.agentsTelegramBridge "antigravity" config.programs.antigravity-cli.package;
+          session =
+            args:
+            config.agentsTelegramBridge "antigravity" config.programs.antigravity-cli.package (
+              args
+              // {
+                # The headless Linux session has no desktop keyring.
+                loadEnv =
+                  args.loadEnv
+                  + lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+                    export AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true
+                  '';
+              }
+            );
         };
       };
     };
 
-  # Antigravity's sandbox blocks the Nix daemon socket on macOS. Run the
-  # whole agent under sandbox-runtime instead. Its commands share access
-  # to the login and Google endpoints. Local binding and the macOS trust
-  # service are required for its server and Go TLS verification.
-  flake.modules.darwin.antigravity-cli =
+  # The entire noninteractive session runs inside sandbox-runtime.
+  flake.modules.nixos.antigravity-cli =
     { lib, pkgs, ... }:
     {
-      imports = [ self.modules.darwin.agents ];
+      imports = [ self.modules.nixos.agents ];
 
       agents.antigravity = {
         package = pkgs.antigravity-cli;
@@ -68,7 +82,6 @@
                 network = {
                   allowedDomains = domains ++ lib.optionals network allowedDomains;
                   deniedDomains = [ ];
-                  allowUnixSockets = lib.optionals network unixSockets;
                   allowLocalBinding = true;
                 };
                 filesystem = {
@@ -99,6 +112,10 @@
               };
               write = {
                 write = true;
+                inherit unixSockets;
+                socketGuard = pkgs.runCommandCC "github-agent-socket-guard" { } ''
+                  $CC -O2 -Wall -Wextra -Werror ${./agents/socket-guard.c} -o "$out"
+                '';
                 sandbox = sandbox {
                   write = writable;
                   network = true;

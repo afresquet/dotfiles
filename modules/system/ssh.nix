@@ -46,7 +46,7 @@ in
         };
         "mac mac-mini" = {
           HostName = "alvaros-mac-mini";
-          User = userOf self.darwinConfigurations.Alvaros-Mac-mini;
+          User = userOf self.nixosConfigurations.Alvaros-Mac-mini;
         };
         desktop = {
           HostName = "alvaro-desktop";

@@ -109,7 +109,6 @@ in
   # FDB_SMTP_USER= and FDB_SMTP_PASS= lines (Proton Mail Bridge's login).
   "data-brokers.age".publicKeys = [
     keys.afresquet
-    keys.alvarosMacMini
     keys.alvarosMacMiniHost
   ];
   # Long-lived Claude token for the GitHub agent's `agent` user (output of

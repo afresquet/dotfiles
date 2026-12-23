@@ -11,7 +11,7 @@ let
     );
 in
 {
-  flake.modules.darwin.agents =
+  flake.modules.nixos.agents =
     { lib, pkgs, ... }:
     {
       options = {

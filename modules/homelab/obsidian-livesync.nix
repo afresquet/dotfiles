@@ -122,20 +122,46 @@
   # Seed the private database and encrypted settings outside the Nix store
   # before activation. Never scan an absent vault as mass deletions.
   flake.modules.homeManager.obsidian-livesync =
-    { config, pkgs, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     let
       home = config.home.homeDirectory;
       state = "${home}/Library/Application Support/LiveSync";
+      linuxState = "${config.xdg.dataHome}/livesync";
+      cli = lib.getExe' self.packages.${pkgs.stdenv.hostPlatform.system}.livesync-cli "livesync-cli";
     in
     {
-      launchd.agents.livesync = {
+      systemd.user.services.livesync = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
+        Unit = {
+          Description = "Synchronize the Obsidian vault";
+          # A missing vault could otherwise propagate deletions to CouchDB.
+          ConditionPathIsDirectory = [
+            "${home}/Obsidian/Alvaro/.obsidian"
+            "${linuxState}/db"
+          ];
+          ConditionFileNotEmpty = "${linuxState}/settings.json";
+        };
+        Service = {
+          ExecStart = "${cli} ${linuxState}/db --vault ${home}/Obsidian/Alvaro --settings ${linuxState}/settings.json daemon";
+          UMask = "0077";
+          Restart = "always";
+          RestartSec = 60;
+        };
+        Install.WantedBy = [ "default.target" ];
+      };
+
+      launchd.agents.livesync = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
         enable = true;
         config = {
           ProgramArguments = [
             "/bin/sh"
             "-c"
             ''/bin/wait4path "$0" && test -d "$1" && test -d "$3/.obsidian" && test -s "$5" && exec "$0" "$@"''
-            "${self.packages.${pkgs.stdenv.hostPlatform.system}.livesync-cli}/bin/livesync-cli"
+            cli
             "${state}/db"
             "--vault"
             "${home}/Obsidian/Alvaro"

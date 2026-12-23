@@ -1,10 +1,10 @@
 { self, ... }:
 {
-  flake.modules.darwin.monitoring-telegram =
+  flake.modules.nixos.monitoring-server-telegram =
     { config, pkgs, ... }:
     {
-      imports = with self.modules.darwin; [
-        monitoring
+      imports = with self.modules.nixos; [
+        monitoring-server
         agent-telegram
       ];
 

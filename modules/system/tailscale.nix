@@ -7,17 +7,26 @@
 let
   inherit (config) meta;
   upFlags = [ "--ssh" ];
+  operator = config: "--operator=${config.system.primaryUser}";
 in
 {
+  flake.modules.nixos.tailscale-client =
+    { config, ... }:
+    {
+      imports = [ self.modules.nixos.primary-user ];
+      services.tailscale = {
+        enable = true;
+        openFirewall = true;
+        extraSetFlags = [ (operator config) ];
+      };
+    };
+
   flake.modules.nixos.tailscale =
     { lib, config, ... }:
-    let
-      flags = upFlags ++ [ "--operator=${config.system.primaryUser}" ];
-    in
     {
       imports = [
         inputs.agenix.nixosModules.default
-        self.modules.nixos.primary-user
+        self.modules.nixos.tailscale-client
       ];
 
       options.tailscale.authKey = lib.mkOption {
@@ -34,11 +43,9 @@ in
         age.secrets.tailscale-auth.file = config.tailscale.authKey;
 
         services.tailscale = {
-          enable = true;
-          openFirewall = true;
           authKeyFile = config.age.secrets.tailscale-auth.path;
-          extraUpFlags = flags;
-          extraSetFlags = flags;
+          extraUpFlags = upFlags ++ [ (operator config) ];
+          extraSetFlags = lib.mkBefore upFlags;
         };
 
         # Upstream's oneshot has no RemainAfterExit, so switch-to-configuration

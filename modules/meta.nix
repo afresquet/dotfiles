@@ -17,7 +17,7 @@ in
 
     macMiniAddress = mkOption {
       type = types.str;
-      default = "100.72.235.40";
+      default = "100.112.167.16";
       description = "Mac mini Tailscale IPv4 address for hosts without MagicDNS.";
     };
 
