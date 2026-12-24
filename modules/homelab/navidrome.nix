@@ -28,6 +28,7 @@
         openFirewall = true;
         settings = {
           EnableInsightsCollector = false;
+          TranscodingCacheSize = "512MB";
           Address = "0.0.0.0";
         };
       };

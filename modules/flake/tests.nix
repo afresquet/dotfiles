@@ -214,6 +214,7 @@
               "video"
               "render"
             ];
+          assert system.nixflix.navidrome.settings.TranscodingCacheSize == "512MB";
           assert encoding.hardwareAccelerationType == "vaapi";
           assert encoding.vaapiDevice == "/dev/dri/renderD128";
           assert
