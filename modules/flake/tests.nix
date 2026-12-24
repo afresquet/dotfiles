@@ -171,6 +171,8 @@
         mini-services-tests =
           let
             system = miniSystem;
+            inherit (system.nixflix.jellyfin) encoding;
+            inherit (system.nixflix.jellyfin.system) trickplayOptions;
             quiet =
               (self.nixosConfigurations.Alvaros-Mac-mini.extendModules {
                 modules = [ { services.grafana.settings.unified_alerting.enabled = lib.mkForce false; } ];
@@ -183,6 +185,26 @@
             timer = system.systemd.timers.data-brokers;
             inherit (config.meta) ports;
           in
+          assert lib.all
+            (group: lib.elem group system.systemd.services.jellyfin.serviceConfig.SupplementaryGroups)
+            [
+              "video"
+              "render"
+            ];
+          assert encoding.hardwareAccelerationType == "vaapi";
+          assert encoding.vaapiDevice == "/dev/dri/renderD128";
+          assert
+            encoding.hardwareDecodingCodecs == [
+              "h264"
+              "hevc"
+            ];
+          assert !encoding.enableHardwareEncoding && !encoding.allowHevcEncoding;
+          assert !encoding.enableDecodingColorDepth10Hevc && !encoding.enableDecodingColorDepth10Vp9;
+          assert !encoding.allowAv1Encoding && !encoding.enableTonemapping && !encoding.enableVppTonemapping;
+          assert trickplayOptions.enableHwAcceleration && !trickplayOptions.enableHwEncoding;
+          assert
+            system.nixflix.jellyfin.package.drvPath
+            != self.nixosConfigurations.Alvaros-Mac-mini.pkgs.jellyfin.drvPath;
           assert lib.all
             (
               port:

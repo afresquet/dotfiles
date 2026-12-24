@@ -61,4 +61,41 @@
         };
       };
     };
+
+  flake.modules.nixos.jellyfin-aurora = { pkgs, ... }: {
+    imports = [ self.modules.nixos.jellyfin ];
+
+    # Aurora's VA-API driver opens the V4L2 devices as well as the DRM render node.
+    systemd.services.jellyfin.serviceConfig.SupplementaryGroups = [
+      "video"
+      "render"
+    ];
+
+    nixflix.jellyfin = {
+      # Aurora's VA-API decoder works, but scale_vaapi fails with EndPicture without
+      # BeginPicture. Omitting that filter selects Jellyfin's CPU copy-back path.
+      package =
+        if pkgs.jellyfin.version != "12.4" then
+          throw "Retest VA-API scaling and encoding on the M4 before updating the Jellyfin copy-back workaround."
+        else
+          pkgs.jellyfin.overrideAttrs (old: {
+            postPatch = (old.postPatch or "") + ''
+              substituteInPlace MediaBrowser.MediaEncoding/Encoder/EncoderValidator.cs \
+                --replace-fail '"scale_vaapi",' '// Aurora requires VA-API copy-back for software scaling.'
+            '';
+          });
+      encoding = {
+        hardwareAccelerationType = "vaapi";
+        hardwareDecodingCodecs = [
+          "h264"
+          "hevc"
+        ];
+        enableDecodingColorDepth10Hevc = false;
+        enableDecodingColorDepth10Vp9 = false;
+        # VA-API encoding crashed FFmpeg while writing the Matroska header.
+        enableHardwareEncoding = false;
+      };
+      system.trickplayOptions.enableHwAcceleration = true;
+    };
+  };
 }

@@ -30,6 +30,7 @@ in
       media-backend
       git-server
       arr
+      jellyfin-aurora
       navidrome
       aurral
       attic
