@@ -168,6 +168,29 @@
           assert (builtins.head jobs.wireguard).targets == [ "${miniSystem.vpn.address}:9586" ];
           assert (builtins.head jobs.qbittorrent).targets == [ "${monitoring.targetHost}:17871" ];
           json "mini-storage-tests" devices;
+        bazarr-whisper-tests =
+          let
+            inherit (miniSystem.services.bazarr) settings package;
+            container = miniSystem.virtualisation.oci-containers.containers.bazarr-whisper;
+            source = pkgs.applyPatches {
+              inherit (package) src patches;
+            };
+          in
+          assert settings.general.use_whisper_fallback && settings.general.use_whisper_fallback_series;
+          assert !settings.general.use_whisper_fallback_on_import;
+          assert lib.last settings.general.enabled_providers == "whisperai";
+          assert !settings.whisperai.pass_video_name;
+          assert lib.elem "whisperai" settings.subsync.checker.blacklisted_providers;
+          assert settings.whisperai.endpoint == "http://127.0.0.1:9000";
+          assert container.ports == [ "127.0.0.1:9000:9000" ];
+          assert !(lib.elem 9000 miniSystem.networking.firewall.allowedTCPPorts);
+          assert container.volumes == [ "bazarr-whisper-cache:/root/.cache" ];
+          assert lib.elem "--cpus=4" container.extraOptions && lib.elem "--memory=3g" container.extraOptions;
+          assert !(self.nixosConfigurations.Home-Server.config.systemd.services ? podman-bazarr-whisper);
+          test "bazarr-whisper-tests" [ pkgs.python3 ] ''
+            cd ${source}/custom_libs/subliminal_patch
+            python -B ${../../tests/bazarr_whisper.py}
+          '';
         mini-services-tests =
           let
             system = miniSystem;

@@ -29,7 +29,7 @@ in
       monitoring-agent
       media-backend
       git-server
-      arr
+      bazarr-whisper
       jellyfin-aurora
       navidrome
       aurral
