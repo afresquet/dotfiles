@@ -203,8 +203,10 @@ of a large Rust repo has to fit in that.
 
 ## Running it
 
-- **Watching a session:** `github-agent-watch [owner/repo#n]` follows the
-  latest one live, or replays a finished one. Press q to quit.
+- **Watching a session:** Run `github-agent-watch 'owner/repo#n'` on the Mini.
+  The watcher uses sudo to read private transcripts as `agent`. Omit the
+  argument for the latest session across repositories. Press q to quit and
+  restart the watcher to follow a new phase or run.
 - **Acting as the App yourself:** `valaxor <gh args>` runs gh as
   `valaxor[bot]` on the current repo (or `GH_REPO`), with a token that only
   covers issues and pull requests on that repo (labels, milestones,

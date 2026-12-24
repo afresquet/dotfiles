@@ -331,7 +331,8 @@ def work(repo_full, installation, token, issue, force, rebase=False):
         state["status"] = "failed"
         log(traceback.format_exc())
         try:
-            comment(repo_full, feedback_on, TOKENS.get(installation), f"{thread.mention}I failed: {e}\n\nLog: `github-agent-watch {repo_full}#{number}`, `/var/log/github-agent.err`{MARKER}")
+            watch = f"github-agent-watch '{repo_full}#{number}'"
+            comment(repo_full, feedback_on, TOKENS.get(installation), f"{thread.mention}I failed: {e}\n\nLogs: `{watch}`, `journalctl -u github-agent`{MARKER}")
         except Exception:
             log(traceback.format_exc())
     finally:

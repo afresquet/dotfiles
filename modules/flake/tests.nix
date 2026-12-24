@@ -393,26 +393,44 @@
               python -B ${../../tests/home_assistant.py}
             '';
         github-agent-tests =
-          test "github-agent-tests" [ pkgs.python3 pkgs.python3Packages.flake8 pkgs.git ]
-            ''
-              ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
-                export SOCKET_GUARD=${
-                  pkgs.runCommandCC "test-socket-guard" { } ''
-                    $CC -O2 -Wall -Wextra -Werror ${../ai/agents/socket-guard.c} -o "$out"
-                  ''
-                }
-              ''}
-              ln -s ${../ai/agents/sessions.py} agent_sessions.py
-              export PYTHONPATH="$PWD:${../ai/github-agent}"
-              flake8 -j1 --ignore E501 ${../ai/github-agent}/*.py agent_sessions.py
-              export AGENT_REGISTRY=${
-                json "providers.json" {
-                  github = lib.attrNames agents;
-                  telegram = lib.mapAttrs (_: a: a.telegram.channel) telegramAgents;
-                }
+          let
+            watch = lib.findFirst (
+              p: lib.getName p == "github-agent-watch"
+            ) null miniSystem.environment.systemPackages;
+            script = pkgs.writeText "github-agent-watch" (builtins.unsafeDiscardStringContext watch.text);
+          in
+          test "github-agent-tests" [ pkgs.python3 pkgs.python3Packages.flake8 pkgs.git ] ''
+            (
+              export PATH="$PWD:$PATH"
+              ln -s ${pkgs.writeShellScript "mock-sudo" ''
+                printf '%s\n' "$@"
+                exit 42
+              ''} sudo
+              id() { echo "$viewer"; }
+              export -f id
+              viewer=owner bash ${script} 'o/r#4' >args && exit 1 || test "$?" = 42
+              diff -u <(printf '%s\n' -u agent -- ${script} 'o/r#4') args
+              viewer=agent bash ${script} 2>err && exit 1 || test "$?" = 1
+              grep -Fx 'no transcript yet' err
+            )
+            ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+              export SOCKET_GUARD=${
+                pkgs.runCommandCC "test-socket-guard" { } ''
+                  $CC -O2 -Wall -Wextra -Werror ${../ai/agents/socket-guard.c} -o "$out"
+                ''
               }
-              python -B ${../../tests/github_agent_test.py}
-            '';
+            ''}
+            ln -s ${../ai/agents/sessions.py} agent_sessions.py
+            export PYTHONPATH="$PWD:${../ai/github-agent}"
+            flake8 -j1 --ignore E501 ${../ai/github-agent}/*.py agent_sessions.py
+            export AGENT_REGISTRY=${
+              json "providers.json" {
+                github = lib.attrNames agents;
+                telegram = lib.mapAttrs (_: a: a.telegram.channel) telegramAgents;
+              }
+            }
+            python -B ${../../tests/github_agent_test.py}
+          '';
         telegram-bridge-tests = test "telegram-bridge-tests" [ pkgs.python3 pkgs.python3Packages.flake8 ] ''
           ln -s ${../ai/agents/sessions.py} agent_sessions.py
           export PYTHONPATH="$PWD:${../ai/agents}"

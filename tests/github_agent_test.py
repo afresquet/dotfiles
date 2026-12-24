@@ -274,6 +274,7 @@ for name in ("daemon", "cache", "unrelated"):
                 agent.work("o/r", 1, "token", issue, False)
                 self.assertEqual(repo.return_value.sync.call_count, expected)
                 self.assertEqual(json.loads(state.read_text())["status"], "failed")
+                self.assertIn("`github-agent-watch 'o/r#4'`", agent.comment.call_args.args[3])
             with patch.dict(agent.CFG["agent"], name="codex"):
                 repo.return_value.sync.side_effect = agent.AuthError("signed out")
                 with patch.object(agent, "comment") as comment:

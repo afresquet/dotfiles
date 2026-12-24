@@ -156,6 +156,9 @@ in
           jq
         ];
         text = ''
+          if [[ "$(id -un)" != ${user} ]]; then
+            exec sudo -u ${user} -- "$0" "$@"
+          fi
           dir=${lib.escapeShellArg stateDir}
           if [ $# -gt 0 ]; then
             if [[ "$1" == *#* ]]; then
