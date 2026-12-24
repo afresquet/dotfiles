@@ -338,6 +338,10 @@
             mini = self.nixosConfigurations.Alvaros-Mac-mini.config;
             dad = self.nixosConfigurations.Dad-Server.config;
             pi = self.nixosConfigurations.Home-Server.config;
+            rules = import ../../secrets/agenix-rules.nix;
+            secretFiles = host: lib.mapAttrsToList (_: secret: baseNameOf secret.file) host.age.secrets;
+            piFiles = secretFiles pi;
+            miniOnly = lib.subtractLists piFiles (secretFiles mini);
             caches = settings: (settings.substituters or [ ]) ++ (settings.extra-substituters or [ ]);
             trusted =
               settings: (settings.trusted-public-keys or [ ]) ++ (settings.extra-trusted-public-keys or [ ]);
@@ -345,6 +349,18 @@
             home = self.homeConfigurations."afresquet@Alvaros-Mac-mini".config;
           in
           assert mini.nixpkgs.hostPlatform.system == "aarch64-linux";
+          assert lib.all (file: lib.elem config.meta.keys.homeServerHost rules.${file}.publicKeys) piFiles;
+          assert lib.all (
+            file:
+            let
+              inherit (rules.${file}) publicKeys;
+              inherit (config.meta) keys;
+            in
+            lib.elem keys.afresquet publicKeys
+            && lib.elem keys.alvarosMacMiniHost publicKeys
+            && !(lib.elem keys.homeServer publicKeys)
+            && !(lib.elem keys.homeServerHost publicKeys)
+          ) miniOnly;
           assert !(self.darwinConfigurations ? Alvaros-Mac-mini);
           assert lib.elem "https://attic.${config.meta.domain}/fhs" mini.nix.settings.extra-substituters;
           assert lib.any (lib.hasPrefix "fhs:") mini.nix.settings.extra-trusted-public-keys;

@@ -1,6 +1,11 @@
 let
   keys = import ./keys.nix;
 
+  miniRecipients = [
+    keys.afresquet
+    keys.alvarosMacMiniHost
+  ];
+
   allHostKeys = with keys; [
     alvaroDesktopHost
     alvaroLaptopHost
@@ -40,18 +45,8 @@ in
     keys.homeServer
     keys.homeServerHost
   ];
-  "qbittorrent-webuipw.age".publicKeys = [
-    keys.afresquet
-    keys.homeServer
-    keys.alvarosMacMiniHost
-    keys.homeServerHost
-  ];
-  "mullvad-wg.age".publicKeys = [
-    keys.afresquet
-    keys.homeServer
-    keys.alvarosMacMiniHost
-    keys.homeServerHost
-  ];
+  "qbittorrent-webuipw.age".publicKeys = miniRecipients;
+  "mullvad-wg.age".publicKeys = miniRecipients;
   "homepage-api-keys.age".publicKeys = [
     keys.afresquet
     keys.homeServer
@@ -78,12 +73,7 @@ in
     keys.homeServerHost
   ];
   # Attic's JWT signing key: ATTIC_SERVER_TOKEN_RS256_SECRET_BASE64= line.
-  "attic-server.age".publicKeys = [
-    keys.afresquet
-    keys.homeServer
-    keys.alvarosMacMiniHost
-    keys.homeServerHost
-  ];
+  "attic-server.age".publicKeys = miniRecipients;
   # Telegram bot for agent alerts and the Telegram-connected Claude session,
   # one bot per machine. TELEGRAM_BOT_TOKEN= and TELEGRAM_CHAT_ID= lines.
   "agent-telegram-home-server.age".publicKeys = [
@@ -110,10 +100,7 @@ in
   ];
   # fuck-data-brokers on the Mac mini: FDB_SIMPLELOGIN_API_KEY=,
   # FDB_SMTP_USER= and FDB_SMTP_PASS= lines (Proton Mail Bridge's login).
-  "data-brokers.age".publicKeys = [
-    keys.afresquet
-    keys.alvarosMacMiniHost
-  ];
+  "data-brokers.age".publicKeys = miniRecipients;
   # Long-lived Claude token for the GitHub agent's `agent` user (output of
   # `claude setup-token`), the raw value on one line.
   "claude-agent-token.age".publicKeys = [
@@ -134,12 +121,7 @@ in
   map
     (name: {
       name = "${name}.age";
-      value.publicKeys = [
-        keys.afresquet
-        keys.homeServer
-        keys.alvarosMacMiniHost
-        keys.homeServerHost
-      ];
+      value.publicKeys = miniRecipients;
     })
     [
       "sonarr-api-key"
