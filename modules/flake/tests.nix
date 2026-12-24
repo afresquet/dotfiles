@@ -87,6 +87,11 @@
         mini-storage-tests =
           let
             inherit (miniSystem) fileSystems;
+            pi = self.nixosConfigurations.Home-Server.config;
+            inherit (miniSystem.systemd) services;
+            jobs = lib.listToAttrs (
+              map (job: lib.nameValuePair job.job_name job.static_configs) monitoring.scrapeConfig.scrape_configs
+            );
             layout = miniSystem.aurora.imageLayout;
             devices = lib.mapAttrs (_: fs: fs.device) fileSystems;
           in
@@ -94,12 +99,74 @@
             devices == {
               "/" = "/dev/disk/by-uuid/${layout.rootUUID}";
               "/home" = devices."/";
+              "/mnt/hdd" = "/dev/disk/by-uuid/672c0557-c9c4-4aa4-b6c0-4448f49e44f6";
               "/boot" = "/dev/disk/by-uuid/${layout.bootUUID}";
               "/boot/efi" = "/dev/disk/by-uuid/${layout.efiUUID}";
             };
           assert fileSystems."/boot".fsType == "ext4";
-          assert !(miniSystem.systemd.services ? qbittorrent);
-          assert !(miniSystem.systemd.services ? atticd);
+          assert !(pi.fileSystems ? "/mnt/hdd");
+          assert fileSystems."/mnt/hdd".fsType == "ext4" && lib.elem "nofail" fileSystems."/mnt/hdd".options;
+          assert miniSystem.users.groups.media.gid == 169;
+          assert miniSystem.users.groups.atticd.gid == 975 && miniSystem.users.users.atticd.uid == 984;
+          assert miniSystem.users.users.qbittorrent.uid == 711 && miniSystem.users.users.aurral.uid == 710;
+          assert lib.hasInfix "remote_ip 100.85.40.30"
+            miniSystem.services.caddy.virtualHosts."http://torrent.${config.meta.domain}:18081".extraConfig;
+          assert lib.all (name: services ? ${name} && !(pi.systemd.services ? ${name})) [
+            "jellyfin"
+            "qbittorrent"
+            "sonarr"
+            "radarr"
+            "prowlarr"
+            "bazarr"
+            "seerr"
+            "navidrome"
+            "slskd"
+            "aurral"
+            "atticd"
+            "soft-serve"
+            "git-server-backup"
+            "wg"
+          ];
+          assert lib.all (name: lib.elem "mnt-hdd.mount" services.${name}.requires) [
+            "jellyfin"
+            "qbittorrent"
+            "sonarr"
+            "radarr"
+            "navidrome"
+            "slskd"
+          ];
+          assert lib.all
+            (name: lib.any (lib.hasPrefix "/mnt/hdd") services.${name}.unitConfig.RequiresMountsFor)
+            [
+              "nixflix-setup-dirs"
+              "bazarr"
+              "aurral"
+              "atticd"
+              "git-server-backup"
+            ];
+          assert !miniSystem.services.nscd.enable;
+          assert lib.all (name: services.${name}.vpnConfinement.enable) [
+            "qbittorrent"
+            "slskd"
+          ];
+          assert pi.services.homepage-dashboard.enable && !miniSystem.services.homepage-dashboard.enable;
+          assert pi.dashboard.services.qbittorrent.widget.url == "https://torrent.${config.meta.domain}";
+          assert pi.systemd.sockets.git-forward.socketConfig.ListenStream == "23231";
+          assert pi.systemd.sockets.navidrome-forward.socketConfig.ListenStream == "4533";
+          assert lib.all
+            (name: pi.reverseProxy.services.${name}.upstream == "${config.meta.macMiniAddress}:18081")
+            [
+              "jellyfin"
+              "attic"
+              "qbittorrent"
+              "slskd"
+              "radarr"
+              "navidrome"
+            ];
+          assert !(lib.elem 18081 miniSystem.networking.firewall.allowedTCPPorts);
+          assert lib.elem 18081 miniSystem.networking.firewall.interfaces.tailscale0.allowedTCPPorts;
+          assert (builtins.head jobs.wireguard).targets == [ "${miniSystem.vpn.address}:9586" ];
+          assert (builtins.head jobs.qbittorrent).targets == [ "${monitoring.targetHost}:17871" ];
           json "mini-storage-tests" devices;
         mini-services-tests =
           let

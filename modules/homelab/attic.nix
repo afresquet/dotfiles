@@ -24,7 +24,7 @@
     {
       imports = [
         inputs.agenix.nixosModules.default
-        self.modules.nixos.caddy
+        self.modules.nixos.proxy-options
       ];
 
       options.attic.caches = lib.mkOption {

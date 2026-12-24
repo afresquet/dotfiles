@@ -31,6 +31,18 @@
       };
 
       config = {
+        # nscd resolves in the host namespace, bypassing the VPN's DNS settings.
+        services.nscd.enable = false;
+        system.nssModules = lib.mkForce [ ];
+        # avahi.nix enables nssmdns, which would otherwise leave mdns*_minimal
+        # in nsswitch.conf pointing at libraries stripped by nssModules = [].
+        services.avahi = {
+          nssmdns4 = lib.mkForce false;
+          nssmdns6 = lib.mkForce false;
+        };
+        # VPN units mask /run/nscd. Their mount namespaces need the path even with nscd disabled.
+        systemd.tmpfiles.rules = [ "d /run/nscd 0755 root root -" ];
+
         age.secrets.mullvad-wg = {
           file = ../../secrets/mullvad-wg.age;
         };
@@ -38,7 +50,7 @@
         nixflix.vpn = {
           enable = true;
           wgConfFile = config.age.secrets.mullvad-wg.path;
-          # Only the host: Caddy, Homepage and the exporters reach the confined
+          # Only the host: Caddy and the exporters reach the confined
           # services through the bridge, nothing on the LAN does.
           allowedIngress = [ "127.0.0.1/32" ];
         };
@@ -67,7 +79,10 @@
           vpnNamespace = cfg.namespace;
         };
 
-        monitoring.exporters.wireguard.port = exporterPort;
+        monitoring.exporters.wireguard = {
+          inherit (cfg) address;
+          port = exporterPort;
+        };
 
         monitoring.dashboards.wireguard.json = wireguardDashboardJson;
 
@@ -77,7 +92,7 @@
           vpn-handshake = {
             title = "VPN tunnel down";
             expr = "wireguard_latest_handshake_delay_seconds > 300";
-            description = "No WireGuard handshake with Mullvad for over 5 minutes: qBittorrent and slskd are offline. Check `journalctl -u wg` on the Pi.";
+            description = "No WireGuard handshake with Mullvad for over 5 minutes: qBittorrent and slskd are offline. Check `journalctl -u wg` on the Mini.";
           };
           vpn-metrics = {
             title = "VPN handshake metric missing";
@@ -87,7 +102,7 @@
           vpn-namespace = {
             title = "VPN namespace down";
             expr = ''up{job="wireguard"} == 0 or absent(up{job="wireguard"})'';
-            description = "The wireguard exporter is unreachable: wg.service is probably stopped, which stops every confined service with it (or the whole Pi is down). Check `systemctl status wg` on the Pi.";
+            description = "The wireguard exporter is unreachable: wg.service is probably stopped, which stops every confined service with it (or the whole Mini is down). Check `systemctl status wg` on the Mini.";
           };
         };
       };

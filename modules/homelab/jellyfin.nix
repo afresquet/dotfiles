@@ -9,8 +9,8 @@
     {
       imports = [
         self.modules.nixos.nixflix
-        self.modules.nixos.caddy
-        self.modules.nixos.dashboard
+        self.modules.nixos.proxy-options
+        self.modules.nixos.dashboard-options
       ];
 
       age.secrets = {

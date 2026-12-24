@@ -36,7 +36,9 @@ in
               acc
               // {
                 ${name} = (acc.${name} or exp) // {
-                  targets = (acc.${name}.targets or [ ]) ++ [ "${address}:${toString exp.port}" ];
+                  targets = (acc.${name}.targets or [ ]) ++ [
+                    "${if exp.address == null then address else exp.address}:${toString exp.port}"
+                  ];
                 };
               }
             ) acc exporters

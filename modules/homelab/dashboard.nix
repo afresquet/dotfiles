@@ -6,20 +6,73 @@
 }:
 let
   inherit (config.meta) domain;
+  groupOrder = [
+    "Media"
+    "Downloads"
+    "Network"
+    "System"
+  ];
 in
 {
+  flake.modules.nixos.dashboard-options = { lib, config, ... }: {
+    imports = [ self.modules.nixos.proxy-options ];
+    options.dashboard = {
+      services = lib.mkOption {
+        type = lib.types.attrsOf (
+          lib.types.submodule (
+            { name, ... }:
+            {
+              options = {
+                group = lib.mkOption {
+                  type = lib.types.enum groupOrder;
+                  description = "Section the tile appears under.";
+                };
+                name = lib.mkOption {
+                  type = lib.types.str;
+                  description = "Display name shown on the tile.";
+                };
+                href = lib.mkOption {
+                  type = lib.types.str;
+                  default = "https://${config.reverseProxy.services.${name}.host}/";
+                  defaultText = lib.literalExpression "the service's reverseProxy.services host";
+                  description = "URL the tile links to.";
+                };
+                icon = lib.mkOption {
+                  type = lib.types.str;
+                  description = "Icon name from dashboard-icons (e.g. \"jellyfin.png\").";
+                };
+                description = lib.mkOption {
+                  type = lib.types.str;
+                  default = "";
+                };
+                widget = lib.mkOption {
+                  type = lib.types.nullOr (lib.types.attrsOf lib.types.anything);
+                  default = null;
+                  description = ''
+                    Homepage widget config. Use the literal `{{HOMEPAGE_VAR_NAME}}`
+                    template syntax for secrets — they're substituted at runtime
+                    from the agenix-decrypted environmentFile.
+                  '';
+                };
+              };
+            }
+          )
+        );
+        default = { };
+        description = ''
+          Dashboard tiles, keyed by an internal name. Service modules contribute
+          their own entries; the dashboard module groups and renders them.
+        '';
+      };
+    };
+
+  };
+
   flake.modules.nixos.dashboard =
     { lib, config, ... }:
     let
       cfg = config.dashboard;
       port = 3000;
-
-      groupOrder = [
-        "Media"
-        "Downloads"
-        "Network"
-        "System"
-      ];
 
       servicesByGroup = lib.foldl' (
         acc: svc: acc // { ${svc.group} = (acc.${svc.group} or [ ]) ++ [ svc ]; }
@@ -48,57 +101,8 @@ in
       imports = [
         inputs.agenix.nixosModules.default
         self.modules.nixos.caddy
+        self.modules.nixos.dashboard-options
       ];
-
-      options.dashboard = {
-        services = lib.mkOption {
-          type = lib.types.attrsOf (
-            lib.types.submodule (
-              { name, ... }:
-              {
-                options = {
-                  group = lib.mkOption {
-                    type = lib.types.enum groupOrder;
-                    description = "Section the tile appears under.";
-                  };
-                  name = lib.mkOption {
-                    type = lib.types.str;
-                    description = "Display name shown on the tile.";
-                  };
-                  href = lib.mkOption {
-                    type = lib.types.str;
-                    default = "https://${config.reverseProxy.services.${name}.host}/";
-                    defaultText = lib.literalExpression "the service's reverseProxy.services host";
-                    description = "URL the tile links to.";
-                  };
-                  icon = lib.mkOption {
-                    type = lib.types.str;
-                    description = "Icon name from dashboard-icons (e.g. \"jellyfin.png\").";
-                  };
-                  description = lib.mkOption {
-                    type = lib.types.str;
-                    default = "";
-                  };
-                  widget = lib.mkOption {
-                    type = lib.types.nullOr (lib.types.attrsOf lib.types.anything);
-                    default = null;
-                    description = ''
-                      Homepage widget config. Use the literal `{{HOMEPAGE_VAR_NAME}}`
-                      template syntax for secrets — they're substituted at runtime
-                      from the agenix-decrypted environmentFile.
-                    '';
-                  };
-                };
-              }
-            )
-          );
-          default = { };
-          description = ''
-            Dashboard tiles, keyed by an internal name. Service modules contribute
-            their own entries; the dashboard module groups and renders them.
-          '';
-        };
-      };
 
       config = {
         age.secrets.homepage-api-keys.file = ../../secrets/homepage-api-keys.age;
@@ -180,7 +184,6 @@ in
                 memory = true;
                 disk = [
                   "/"
-                  "/mnt/hdd"
                 ];
               };
             }

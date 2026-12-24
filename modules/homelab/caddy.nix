@@ -8,21 +8,12 @@ let
   inherit (config.meta) domain;
 in
 {
-  flake.modules.nixos.caddy =
+  flake.modules.nixos.proxy-options =
     { lib, config, ... }:
     let
       cfg = config.reverseProxy;
-      inherit (config.services.caddy) logDir;
-      # Tailnet-only Caddy listener exposing /metrics. The admin endpoint
-      # (port 2019) stays bound to localhost for security.
-      metricsPort = 9101;
     in
     {
-      imports = [
-        inputs.agenix.nixosModules.default
-        self.modules.nixos.monitoring-options
-      ];
-
       options.reverseProxy = {
         services = lib.mkOption {
           type = lib.types.attrsOf (
@@ -73,6 +64,24 @@ in
           description = "Every hostname Caddy serves.";
         };
       };
+
+    };
+
+  flake.modules.nixos.caddy =
+    { lib, config, ... }:
+    let
+      cfg = config.reverseProxy;
+      inherit (config.services.caddy) logDir;
+      # Tailnet-only Caddy listener exposing /metrics. The admin endpoint
+      # (port 2019) stays bound to localhost for security.
+      metricsPort = 9101;
+    in
+    {
+      imports = [
+        inputs.agenix.nixosModules.default
+        self.modules.nixos.proxy-options
+        self.modules.nixos.monitoring-options
+      ];
 
       # Caddy creates its access logs 0600 whatever the unit's umask, and Alloy
       # reads them through the caddy group. The default path with a mode added,

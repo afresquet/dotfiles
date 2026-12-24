@@ -85,7 +85,7 @@ in
             inherit (d) id json extraFilter;
             inherit name;
           };
-        }) (piDashboards // cfg.extraDashboards)
+        }) (piDashboards // cfg.dashboards // cfg.extraDashboards)
       );
 
       # A firing expression can return zero. Normalize every returned series to

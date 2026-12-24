@@ -38,7 +38,7 @@ and `flake.nix` only lists inputs.
   hardware config and other files sit next to it in the same folder.
 - `modules/meta.nix` holds values shared across files (tailnet suffix,
   wallpaper, SSH public keys).
-- The Pi's services contribute to each other through
+- The Pi and Mini contribute services through
   `reverseProxy.services`, `dashboard.services`, `monitoring.exporters` and
   `monitoring.dashboards`. The Mini's monitoring reads the Pi's evaluated
   config (`piConfig`) to build its Prometheus and Grafana provisioning.
@@ -103,8 +103,14 @@ or initrd change, NixOS can schedule a reboot between 02:00 and 06:00.
 Home Manager checks every four hours.
 
 The Mini and Pi use the shared dotfiles Cachix cache for builds from
-GitHub Actions. The Mini also pulls FHS development builds from the
-Pi's Attic cache.
+GitHub Actions. The Mini hosts the tailnet-only Attic cache for FHS builds.
+Its external ext4 disk holds Attic chunks, Git snapshots, downloads and media.
+Keep downloads and media on the same filesystem for hardlink imports.
+
+The Pi terminates TLS and runs Homepage. It proxies the Mini's media and
+Attic hostnames over Tailscale to a Caddy listener restricted to the Pi.
+Existing Git SSH, Navidrome and Jellyfin clients can keep the Pi's address.
+For direct LAN streaming use the Mini on ports 4533 and 8096.
 
 The firewall restricts remote access to Prometheus, Loki and Grafana to the
 tailnet. The Pi proxies Prometheus and Grafana over HTTPS.

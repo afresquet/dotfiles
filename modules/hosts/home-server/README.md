@@ -8,21 +8,18 @@ through in the web UIs the first time. This file is the checklist.
 All hostnames below assume you're hitting them from a Tailscale-connected
 device, with Pi-hole acting as the tailnet DNS.
 
-## 0. Disk
+## 0. Hosts and disk
 
-`/mnt/hdd` is mounted from `/dev/sda1` (label `hdd`). If you ever need to wipe
-and recreate the partition:
+The Pi runs DNS, Caddy, Homepage, Music Assistant and home automation.
+The Mini runs Nixflix, the Mullvad namespace, Attic and Soft Serve.
+Run the media, VPN and Git commands below on the Mini. Keep the Pi's
+Tailscale address in `media-proxy.nix` current if it is re-enrolled.
 
-```sh
-sudo wipefs -a /dev/sda
-sudo sgdisk --zap-all /dev/sda
-sudo sgdisk -n 1:0:0 -t 1:8300 -c 1:"hdd" /dev/sda
-sudo partprobe /dev/sda
-sudo mkfs.ext4 -F -L hdd /dev/sda1
-```
-
-The `hdd` label is what `fileSystems."/mnt/hdd"` in `configuration.nix`
-references, so any new disk just needs that label.
+The Mini mounts the Toshiba ext4 disk at `/mnt/hdd` by UUID. When replacing
+it, update the UUID and the SMART device in `mac-mini.nix`. Preserve the
+numeric owners, media group 169 and hardlinks. Check the mount before
+starting any writers. Keep Attic's database and its chunk store together
+when restoring a backup.
 
 ## 1. agenix secrets
 
@@ -376,7 +373,7 @@ out of it (§10).
 
 Subsonic clients (DSub, play:Sub, Symfonium, Substreamer, Tempo, etc.):
 server `https://navidrome.home.afresquet.com`, your admin credentials. At
-home, without Tailscale: `http://<Pi's LAN IP>:4533`.
+home, without Tailscale: `http://<Mini's LAN IP>:4533`.
 
 ## 10. Aurral
 
@@ -424,6 +421,7 @@ its UI, once:
 2. Settings → Providers → add **OpenSubsonic**: URL `http://127.0.0.1`, port
    `4533`, your Navidrome login. Add the **Subsonic Scrobble** plugin too, so
    plays reach Navidrome and from there Aurral's recommendations.
+   The Pi forwards that loopback port to the Mini.
 3. Settings → Providers → add **AirPlay** and **Sonos**; the speakers show up
    on their own (mDNS).
 4. In Home Assistant: Settings → Devices & services → add **Music
@@ -557,7 +555,7 @@ declarative:
 
 ## Git server snapshots
 
-The daily `git-server-backup` timer briefly stops Soft Serve while it copies
+The Mini's daily `git-server-backup` timer briefly stops Soft Serve while it copies
 the repositories and database to `/mnt/hdd/backups/git-server`. It restarts
 the service before running SQLite integrity checks and `git fsck`. A failed
 verification leaves `latest` pointing to the previous snapshot. Check

@@ -132,7 +132,7 @@ in
         monitoring.exporters = lib.mapAttrs (_: port: { inherit port; }) exporterPorts;
 
         networking.firewall.interfaces.tailscale0.allowedTCPPorts = map (e: e.port) (
-          lib.attrValues cfg.exporters
+          lib.filter (e: e.address == null) (lib.attrValues cfg.exporters)
         );
 
         systemd.settings.Manager = {

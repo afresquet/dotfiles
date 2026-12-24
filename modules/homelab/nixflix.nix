@@ -19,6 +19,9 @@
         nginx.enable = false;
       };
 
+      # Setup can otherwise write to the root filesystem when the disk is absent.
+      systemd.services.nixflix-setup-dirs.unitConfig.RequiresMountsFor = [ "/mnt/hdd" ];
+
       users.groups.media = lib.mkOverride 49 { gid = config.nixflix.globals.gids.media; };
     };
 }

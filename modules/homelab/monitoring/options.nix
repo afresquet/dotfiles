@@ -8,6 +8,11 @@
           type = lib.types.attrsOf (
             lib.types.submodule {
               options = {
+                address = lib.mkOption {
+                  type = lib.types.nullOr lib.types.str;
+                  default = null;
+                  description = "Override the host address for an exporter in a local network namespace.";
+                };
                 port = lib.mkOption {
                   type = lib.types.port;
                   description = "Port the exporter listens on (bound to all interfaces).";

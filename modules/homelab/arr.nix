@@ -37,8 +37,8 @@
         self.modules.nixos.nixflix
         self.modules.nixos.qbittorrent
         self.modules.nixos.jellyfin
-        self.modules.nixos.caddy
-        self.modules.nixos.dashboard
+        self.modules.nixos.proxy-options
+        self.modules.nixos.dashboard-options
         self.modules.nixos.monitoring-options
       ];
 

@@ -23,19 +23,12 @@ in
             inputs.nixos-raspberrypi.nixosModules.raspberry-pi-5.base
             inputs.nixos-raspberrypi.nixosModules.sd-image
             server
+            media-proxy
             overnight-upgrades
             home-assistant-proxy
             furbo
             zigbee
-            qbittorrent
-            arr
-            navidrome
-            git-server
-            slskd
-            aurral
             music-assistant
-            jellyfin
-            attic
             obsidian-livesync
             projector
             agent-telegram
@@ -45,12 +38,6 @@ in
           system.primaryUser = "pi";
 
           agentTelegram.secretFile = ../../../secrets/agent-telegram-home-server.age;
-          # Attic is tailnet-only, so the builder can pull without a token.
-          attic.caches.fhs = {
-            public = true;
-            retention = "30 days";
-            maxSize = 5 * 1024 * 1024 * 1024;
-          };
           monitoring.serverHost = "alvaros-mac-mini.${tailnet}";
 
           home-assistant-container.packages = {
@@ -83,9 +70,7 @@ in
           };
 
           nixpkgs.overlays = [
-            # Keep the cached Pi kernel on stable. These services migrate their databases
-            # forward, so switching back requires compatible versions. The newer Pi-hole
-            # exporter also recovers from scrape timeouts.
+            # The newer Pi-hole exporter recovers from scrape timeouts.
             (
               final: _:
               let
@@ -93,15 +78,8 @@ in
               in
               {
                 inherit (cachedPkgs)
-                  bazarr
                   grafana-alloy
-                  jellyfin
                   prometheus-pihole-exporter
-                  prowlarr
-                  qbittorrent-nox
-                  radarr
-                  seerr
-                  sonarr
                   ;
               }
             )
@@ -142,8 +120,6 @@ in
             # See home-assistant/operating-system#5098.
             "nvme_core.default_ps_max_latency_us=0"
             "pcie_aspm=off"
-            # The USB disk resets under UAS and drops reads. Force usb-storage for this bridge.
-            "usb-storage.quirks=0480:0900:u"
           ];
 
           boot.kernel.sysctl = {
@@ -152,27 +128,6 @@ in
             "kernel.panic" = 10;
           };
           boot.zfs.forceImportRoot = false;
-
-          # nscd resolves in the host namespace, bypassing the VPN's DNS settings.
-          services.nscd.enable = false;
-          system.nssModules = lib.mkForce [ ];
-          # avahi.nix enables nssmdns, which would otherwise leave mdns*_minimal
-          # in nsswitch.conf pointing at libraries stripped by nssModules = [].
-          services.avahi = {
-            nssmdns4 = lib.mkForce false;
-            nssmdns6 = lib.mkForce false;
-          };
-          # VPN units mask /run/nscd. Their mount namespaces need the path even with nscd disabled.
-          systemd.tmpfiles.rules = [ "d /run/nscd 0755 root root -" ];
-
-          fileSystems."/mnt/hdd" = {
-            device = "/dev/disk/by-label/hdd";
-            fsType = "ext4";
-            options = [
-              "noatime"
-              "nofail"
-            ];
-          };
 
           zramSwap = {
             enable = true;
@@ -187,17 +142,10 @@ in
             }
           ];
 
-          # smartd enables SMART at startup so the exporter can read the USB disk.
-          # Its bridge requires explicit SAT passthrough.
           services.smartd = {
             enable = true;
             autodetect = false;
             devices = [
-              {
-                device = "/dev/disk/by-id/ata-TOSHIBA_MQ04UBB400_Z1BAT1QNT";
-                # -n standby,q skips SMART polls while the drive is spun down.
-                options = "-d sat -n standby,q";
-              }
               { device = "/dev/disk/by-id/nvme-CT500P310SSD8_25475480C930"; }
             ];
           };

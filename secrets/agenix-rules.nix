@@ -43,11 +43,13 @@ in
   "qbittorrent-webuipw.age".publicKeys = [
     keys.afresquet
     keys.homeServer
+    keys.alvarosMacMiniHost
     keys.homeServerHost
   ];
   "mullvad-wg.age".publicKeys = [
     keys.afresquet
     keys.homeServer
+    keys.alvarosMacMiniHost
     keys.homeServerHost
   ];
   "homepage-api-keys.age".publicKeys = [
@@ -79,6 +81,7 @@ in
   "attic-server.age".publicKeys = [
     keys.afresquet
     keys.homeServer
+    keys.alvarosMacMiniHost
     keys.homeServerHost
   ];
   # Telegram bot for agent alerts and the Telegram-connected Claude session,
@@ -134,6 +137,7 @@ in
       value.publicKeys = [
         keys.afresquet
         keys.homeServer
+        keys.alvarosMacMiniHost
         keys.homeServerHost
       ];
     })
