@@ -64,25 +64,36 @@ def use_bermuda_presence(data, entities):
     storage = data / ".storage"
     path = storage / "person"
     backup = storage / "person.before_bermuda"
-    if storage.is_symlink() or path.is_symlink() or not path.is_file() or backup.exists():
+    if storage.is_symlink() or path.is_symlink() or not path.is_file():
         return
     doc = json.loads(path.read_text())
     if doc.get("key") != "person" or doc.get("version") != 2:
         return
     people = {item["id"]: item for item in doc["data"]["items"]}
     combined = "device_tracker.alvaro_ble_presence"
+    phone = "device_tracker.alvaros_iphone_ble_bermuda_tracker"
+    iryna = "device_tracker.irynas_iphone_ble_bermuda_tracker"
+    enabled = {e["entity_id"] for e in entities if e["platform"] == "bermuda" and not e.get("disabled_by")}
+    if phone not in enabled:
+        return
+    if backup.exists():
+        backup = storage / "person.before_phone_only"
+        trackers = people.get("alvaro", {}).get("device_trackers", [])
+        watch = "device_tracker.alvaros_iphone_apple_watch"
+        if backup.exists() or sorted(trackers) not in ([combined], sorted([combined, watch])):
+            return
+        people["alvaro"]["device_trackers"] = [phone]
+        save_storage(doc, path, backup)
+        return
+    if iryna not in enabled:
+        return
     if (storage / "person.before_ble").exists():
         expected = {"alvaro": combined, "iryna": "device_tracker.irynas_iphone_ble"}
     else:
         expected = {"alvaro": "device_tracker.alvaros_iphone", "iryna": "device_tracker.irynas_iphone"}
     if any(people.get(key, {}).get("device_trackers") != [old] for key, old in expected.items()):
         return
-    enabled = {e["entity_id"] for e in entities if e["platform"] == "bermuda" and not e.get("disabled_by")}
-    iryna = "device_tracker.irynas_iphone_ble_bermuda_tracker"
-    if not {"device_tracker.alvaros_iphone_ble_bermuda_tracker",
-            "device_tracker.alvaros_apple_watch_ble_bermuda_tracker", iryna} <= enabled:
-        return
-    people["alvaro"]["device_trackers"] = [combined]
+    people["alvaro"]["device_trackers"] = [phone]
     people["iryna"]["device_trackers"] = [iryna]
     save_storage(doc, path, backup)
 

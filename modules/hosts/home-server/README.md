@@ -96,18 +96,19 @@ URL: `https://home-assistant.home.afresquet.com/`
 
 ### Presence
 
-Configure the three Private BLE Device trackers in HA. Keep their keys in HA.
-Install Bermuda BLE Trilateration through Marketplace and add the integration.
-Keep its 30-second tracker timeout. In **Settings → People**, use only `device_tracker.alvaro_ble_presence` for Alvaro
-and only `device_tracker.irynas_iphone_ble_bermuda_tracker` for Iryna. The combined tracker
-requires both Alvaro's phone and watch at home. Either one reporting away
-is enough to mark him away. Shared automations wait three minutes after
-both people leave.
+Configure a Private BLE Device tracker for each iPhone in HA. Keep their keys in HA.
+Install Bermuda BLE Trilateration through Marketplace and keep its 30-second
+tracker timeout. In **Settings → People**, assign only
+`device_tracker.alvaros_iphone_ble_bermuda_tracker` to Alvaro and only
+`device_tracker.irynas_iphone_ble_bermuda_tracker` to Iryna. Leave Apple Watch
+location trackers disabled. Shared automations wait three minutes after both
+phones leave.
 
-The first switch with all three Bermuda trackers enabled migrates the
-original app or native BLE assignments. It backs up the profiles in
-`.storage/person.before_bermuda` and preserves subsequent edits in HA.
-The earlier `.storage/person.before_ble` backup remains intact.
+The original app or native BLE assignments are backed up in
+`.storage/person.before_bermuda` when both Bermuda phone trackers are enabled.
+For older Bermuda setups, the one-time phone-only migration saves
+`.storage/person.before_phone_only` before replacing Alvaro's combined tracker
+and optional Watch GPS assignment. Other profiles and previous backups stay intact.
 
 ### Guest mode and the indoor camera
 

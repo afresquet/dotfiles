@@ -4,17 +4,6 @@ input_boolean:
     icon: mdi:account-group
 
 template:
-  # A person with two independent trackers can stay home with one left behind.
-  - device_tracker:
-      - name: Alvaro BLE presence
-        unique_id: alvaro_ble_presence
-        availability: >-
-          {% set phone = states('device_tracker.alvaros_iphone_ble_bermuda_tracker') %}
-          {% set watch = states('device_tracker.alvaros_apple_watch_ble_bermuda_tracker') %}
-          {{ 'not_home' in [phone, watch] or phone == watch == 'home' }}
-        in_zones: >-
-          {{ ['zone.home'] if is_state('device_tracker.alvaros_iphone_ble_bermuda_tracker', 'home')
-             and is_state('device_tracker.alvaros_apple_watch_ble_bermuda_tracker', 'home') else [] }}
   - binary_sensor:
       - name: Household home
         # A known arrival is enough. An absence requires both locations and guest mode.

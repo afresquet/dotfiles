@@ -163,23 +163,10 @@ def load_package(name):
     return yaml.safe_load(Path(name + ".yaml").read_text())
 
 
-combined, shared = load_package("presence")["template"]
-tracker, = combined["device_tracker"]
+shared, = load_package("presence")["template"]
+assert "watch" not in json.dumps(shared).lower()
 phone = "device_tracker.alvaros_iphone_ble_bermuda_tracker"
-watch = "device_tracker.alvaros_apple_watch_ble_bermuda_tracker"
 iryna = "device_tracker.irynas_iphone_ble_bermuda_tracker"
-locations = ("home", "not_home", "unavailable", "unknown")
-for first in locations:
-    for second in locations:
-        ctx = entities({phone: first, watch: second})
-        available = check(tracker["availability"], **ctx)
-        zones = literal_eval(render_template(tracker["in_zones"], **ctx))
-        if "not_home" in (first, second):
-            assert available and zones == []
-        elif first == second == "home":
-            assert available and zones == ["zone.home"]
-        else:
-            assert not available
 
 
 def test_presence_migration(native):
@@ -198,8 +185,8 @@ def test_presence_migration(native):
             original["data"]["items"][1]["device_trackers"] = ["device_tracker.irynas_iphone_ble"]
         path.write_text(json.dumps(original))
         switch = prepare["use_bermuda_presence"]
-        registry = [{"entity_id": name, "platform": "bermuda"} for name in (phone, watch, iryna)]
-        for missing in range(3):
+        registry = [{"entity_id": name, "platform": "bermuda"} for name in (phone, iryna)]
+        for missing in range(len(registry)):
             switch(Path(tmp), [dict(e, disabled_by="user" if i == missing else None) for i, e in enumerate(registry)])
             assert json.loads(path.read_text()) == original
         custom = json.loads(path.read_text())
@@ -214,16 +201,49 @@ def test_presence_migration(native):
             assert json.loads(previous.read_text())["data"]["items"][0]["device_trackers"] == ["device_tracker.alvaros_iphone"]
         people = original["data"]["items"]
         assert json.loads(path.read_text())["data"]["items"] == [
-            dict(people[0], device_trackers=["device_tracker." + tracker["name"].lower().replace(" ", "_")]),
+            dict(people[0], device_trackers=[phone]),
             dict(people[1], device_trackers=[iryna]), people[2],
         ]
-        path.write_text(json.dumps(original))
+        custom["data"]["items"][0]["device_trackers"] = ["device_tracker.custom"]
+        path.write_text(json.dumps(custom))
         switch(Path(tmp), registry)
-        assert json.loads(path.read_text()) == original
+        assert json.loads(path.read_text()) == custom
 
 
 test_presence_migration(native=False)
 test_presence_migration(native=True)
+
+combined = "device_tracker.alvaro_ble_presence"
+watch = "device_tracker.alvaros_iphone_apple_watch"
+for trackers in ([combined], [combined, watch], [watch, combined]):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / ".storage/person"
+        path.parent.mkdir()
+        old = path.with_name("person.before_bermuda")
+        old.write_text("keep")
+        backup = path.with_name("person.before_phone_only")
+        other = {"id": "iryna", "device_trackers": ["device_tracker.custom"]}
+        person = {"id": "alvaro", "device_trackers": trackers, "picture": "keep"}
+        doc = {"version": 2, "key": "person", "data": {"items": [person, other]}}
+        migrate = prepare["use_bermuda_presence"]
+        registry = [{"entity_id": phone, "platform": "bermuda"}]
+        path.write_text(json.dumps(doc))
+        for unavailable in ([], [dict(registry[0], disabled_by="user")]):
+            migrate(Path(tmp), unavailable)
+            assert not backup.exists() and json.loads(path.read_text()) == doc
+        for edited in ([], [watch], [combined, "device_tracker.extra"], [phone]):
+            person["device_trackers"] = edited
+            path.write_text(json.dumps(doc))
+            migrate(Path(tmp), registry)
+            assert not backup.exists() and json.loads(path.read_text()) == doc
+        person["device_trackers"] = trackers
+        path.write_text(json.dumps(doc))
+        migrate(Path(tmp), registry)
+        assert json.loads(backup.read_text()) == doc and old.read_text() == "keep"
+        assert json.loads(path.read_text())["data"]["items"] == [dict(person, device_trackers=[phone]), other]
+        path.write_text(json.dumps(doc))
+        migrate(Path(tmp), registry)
+        assert json.loads(path.read_text()) == doc
 
 household, allowed = shared["binary_sensor"]
 assert "initial" not in load_package("presence")["input_boolean"]["guest_mode"]
