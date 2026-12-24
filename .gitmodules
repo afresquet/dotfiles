@@ -1,0 +1,2 @@
+# Keep this a regular file. Otherwise sandbox-runtime mounts /dev/null here
+# and Nix's libgit2 cannot open the worktree.

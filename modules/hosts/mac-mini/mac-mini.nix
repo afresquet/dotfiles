@@ -30,6 +30,25 @@ in
       github-agent
     ];
 
+    # iets fetches missing inputs directly, outside the agent's HTTP proxy.
+    # Match boot-m1n1's priority so both lists survive the merge.
+    system.extraDependencies = lib.mkForce (
+      let
+        sources =
+          inputs:
+          map (input: {
+            key = input.outPath;
+            inherit input;
+          }) (builtins.attrValues inputs);
+      in
+      map (node: node.key) (
+        builtins.genericClosure {
+          startSet = sources (removeAttrs inputs [ "self" ]);
+          operator = node: sources (node.input.inputs or { });
+        }
+      )
+    );
+
     githubAgent = {
       appId = 5747695;
       concurrency = 4;

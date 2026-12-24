@@ -212,6 +212,14 @@
           assert services.telegram.Unit.ConditionFileNotEmpty == "/run/agenix/agent-telegram";
           assert broker.requisite == [ "protonmail-bridge.service" ];
           assert system.systemd.services.github-agent.serviceConfig.ProtectHome;
+          assert builtins.readFileType ../../.gitmodules == "regular";
+          assert lib.all (input: lib.elem input.outPath system.system.extraDependencies) [
+            inputs.agenix
+            inputs.rex
+            inputs.determinate
+            inputs.iets.inputs.nixpkgs
+            inputs.stylix.inputs.base16.inputs.fromYaml
+          ];
           assert
             system.systemd.services.github-agent.unitConfig.ConditionFileNotEmpty == [
               "/run/agenix/github-agent"
