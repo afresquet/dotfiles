@@ -433,6 +433,23 @@ paths = {"/dashboard-house/" + v["path"] for v in views}
 assert set(re.findall(r"navigation_path: (.+)", source)) <= paths | {"/dashboard-energy-costs/electricity"}
 assert "switch.living_room" not in source and "switch.washing_machine" not in source
 cards = [c for v in views for s in v.get("sections", []) for c in s["cards"]]
+heater = "climate.bedroom_heater"
+off_tile, on_tile = [c for c in cards if c.get("entity") == heater]
+bedroom = views[0]["sections"][0]["cards"]
+index = bedroom.index(off_tile)
+assert bedroom[index - 1]["entity"] == "sensor.temperature_bedroom_temperature"
+assert bedroom[index + 1] == on_tile
+for tile, condition in [(off_tile, "state"), (on_tile, "state_not")]:
+    assert tile["visibility"] == [{"condition": "state", "entity": heater, condition: "off"}]
+    assert tile["type"] == "tile" and tile["icon"] == "mdi:power"
+    assert tile["tap_action"] == {"action": "more-info"}
+    assert tile["state_content"] == ["state", "current_temperature"]
+power_off = {"action": "perform-action", "perform_action": "climate.turn_off", "target": {"entity_id": heater}}
+assert on_tile["icon_tap_action"] == power_off
+assert off_tile["icon_tap_action"] == dict(power_off, perform_action="climate.set_hvac_mode", data={"hvac_mode": "auto"})
+assert "features" not in off_tile
+assert on_tile["features"] == [{"type": "target-temperature", "style": "buttons"}]
+assert "bedroom_heater_swing" not in source
 resume, = [c for c in cards if c.get("entity") == "button.duneweaverpro_resume"]
 assert resume["visibility"][0]["state"] == ["Hold", "Hold:0"]
 with tempfile.TemporaryDirectory() as tmp:

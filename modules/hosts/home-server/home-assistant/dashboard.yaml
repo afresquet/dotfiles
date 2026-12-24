@@ -91,6 +91,45 @@ views:
             hours_to_show: 24
             color: blue
             grid_options: *wide
+          - type: tile
+            entity: climate.bedroom_heater
+            name: Philips heater
+            icon: mdi:power
+            grid_options: *wide
+            state_content: [state, current_temperature]
+            visibility:
+              - condition: state
+                entity: climate.bedroom_heater
+                state: "off"
+            tap_action:
+              action: more-info
+            icon_tap_action:
+              action: perform-action
+              perform_action: climate.set_hvac_mode
+              target:
+                entity_id: climate.bedroom_heater
+              data:
+                hvac_mode: auto
+          - type: tile
+            entity: climate.bedroom_heater
+            name: Philips heater
+            icon: mdi:power
+            grid_options: *wide
+            state_content: [state, current_temperature]
+            visibility:
+              - condition: state
+                entity: climate.bedroom_heater
+                state_not: "off"
+            tap_action:
+              action: more-info
+            icon_tap_action:
+              action: perform-action
+              perform_action: climate.turn_off
+              target:
+                entity_id: climate.bedroom_heater
+            features:
+              - type: target-temperature
+                style: buttons
 
       - type: grid
         cards:
