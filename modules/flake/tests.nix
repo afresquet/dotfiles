@@ -283,9 +283,27 @@
           assert !mini.services.avahi.enable;
           assert lib.elem "--ssh" pi.services.tailscale.extraSetFlags;
           assert pi.services.tailscale.authKeyFile == pi.age.secrets.tailscale-auth.path;
-          assert mini.system.autoUpgrade.enable && !mini.system.autoUpgrade.allowReboot;
+          assert lib.all
+            (
+              host:
+              let
+                cfg = host.system.autoUpgrade;
+                gate = host.systemd.services.nixos-upgrade.serviceConfig.ExecCondition;
+              in
+              cfg.enable
+              && cfg.allowReboot
+              && cfg.operation == "switch"
+              && cfg.dates == "02..05:00"
+              && cfg.rebootWindow.lower == "02:00"
+              && cfg.rebootWindow.upper == "06:00"
+              && lib.hasInfix "/run/current-system/etc/dotfiles-lock" gate
+            )
+            [
+              mini
+              pi
+              dad
+            ];
           assert mini.system.autoUpgrade.flake == "${config.meta.repo}#Alvaros-Mac-mini";
-          assert mini.systemd.services.nixos-upgrade.serviceConfig ? ExecCondition;
           assert home.autoUpgrade.configuration == "afresquet@Alvaros-Mac-mini";
           assert home.systemd.user.services.home-manager-auto-upgrade.Service ? ExecCondition;
           assert home.systemd.user.timers.home-manager-auto-upgrade.Timer.Persistent;

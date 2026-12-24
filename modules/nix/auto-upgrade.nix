@@ -9,6 +9,19 @@ let
   system.environment.etc.${etcLock}.text = lockHash;
 in
 {
+  flake.modules.nixos.overnight-upgrades = {
+    imports = [ self.modules.nixos.auto-upgrade ];
+
+    autoUpgrade = {
+      allowReboot = true;
+      dates = "02..05:00";
+    };
+    system.autoUpgrade.rebootWindow = {
+      lower = "02:00";
+      upper = "06:00";
+    };
+  };
+
   flake.modules.nixos.auto-upgrade =
     {
       lib,
@@ -19,9 +32,13 @@ in
     let
       cfg = config.autoUpgrade;
 
-      # For boot-only upgrades the running system still has the old lock.
-      # Compare the staged profile to avoid rebuilding until the next reboot.
-      deployedLock = "/nix/var/nix/profiles/system/etc/${etcLock}";
+      # A missed reboot window leaves the new profile staged but inactive.
+      # Retry until it runs. Boot-only desktops intentionally stay staged.
+      deployedLock =
+        if cfg.allowReboot && cfg.operation == "switch" then
+          "/run/current-system/etc/${etcLock}"
+        else
+          "/nix/var/nix/profiles/system/etc/${etcLock}";
 
       notify =
         phase:

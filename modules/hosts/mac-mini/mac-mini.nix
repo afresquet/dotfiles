@@ -15,6 +15,7 @@ in
     modules = with self.modules.nixos; [
       apple-silicon
       core
+      overnight-upgrades
       mac-mini
     ];
   };

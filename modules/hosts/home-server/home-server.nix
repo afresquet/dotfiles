@@ -23,6 +23,7 @@ in
             inputs.nixos-raspberrypi.nixosModules.raspberry-pi-5.base
             inputs.nixos-raspberrypi.nixosModules.sd-image
             server
+            overnight-upgrades
             home-assistant-proxy
             furbo
             zigbee
@@ -130,16 +131,6 @@ in
                 ${./home-assistant/homekit-entities.json} ${./home-assistant/dashboard.yaml} \
                 /run/home-assistant/indoor-camera.json > /run/home-assistant/homekit-filter.json
             '';
-          };
-
-          # Check throughout the reboot window so a late update can still land overnight.
-          autoUpgrade = {
-            allowReboot = true;
-            dates = "02..05:00";
-          };
-          system.autoUpgrade.rebootWindow = {
-            lower = "02:00";
-            upper = "06:00";
           };
 
           # The Pi kernel disables memory cgroups by default. Without them the

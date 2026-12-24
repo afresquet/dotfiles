@@ -97,8 +97,10 @@ If the branch moves, run the workflow again against the new tip.
 
 [Alvaros-Mac-mini](modules/hosts/mac-mini/mac-mini.nix) runs headless Aurora
 NixOS. Its boot configuration uses the installed disk UUIDs and Aurora's
-pinned kernel and firmware. The system and Home Manager check the published
-flake lock every four hours. System updates do not reboot the Mini.
+pinned kernel and firmware. Like the Pi, the Mini checks the published flake
+lock hourly from 02:00 through 05:00 local time. If the kernel, kernel modules
+or initrd change, NixOS can schedule a reboot between 02:00 and 06:00.
+Home Manager checks every four hours.
 
 The Mini and Pi use the shared dotfiles Cachix cache for builds from
 GitHub Actions. The Mini also pulls FHS development builds from the

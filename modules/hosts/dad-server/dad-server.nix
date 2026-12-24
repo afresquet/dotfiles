@@ -43,6 +43,7 @@ in
         {
           imports = with self.modules.nixos; [
             base
+            overnight-upgrades
             bootloader
             home-assistant
             monitoring-agent
@@ -161,15 +162,6 @@ in
           # So `nh os switch --target-host` can copy paths built elsewhere;
           # wheel is root already through the sudo above.
           nix.settings.trusted-users = [ "@wheel" ];
-
-          autoUpgrade = {
-            allowReboot = true;
-            dates = "02..05:00";
-          };
-          system.autoUpgrade.rebootWindow = {
-            lower = "02:00";
-            upper = "06:00";
-          };
 
           system.stateVersion = "27.05";
         }
