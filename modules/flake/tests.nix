@@ -51,6 +51,39 @@
     in
     {
       checks = {
+        ci-caches-tests =
+          let
+            inherit (self.lib.ciCaches) hosts config;
+            aurora = "https://pkgs.aurorasilicon.org/nixos-aurora/cache";
+            key = lib.removeSuffix "\n" (builtins.readFile (inputs.aurora + "/keys/cache.pub"));
+          in
+          assert lib.elem aurora hosts.Alvaros-Mac-mini;
+          assert lib.hasInfix aurora config && lib.hasInfix key config;
+          assert !(lib.hasInfix "attic." config || lib.hasInfix "fhs:" config);
+          assert lib.all (
+            urls: lib.elem "https://cache.nixos.org" urls && !(lib.any (lib.hasInfix "attic.") urls)
+          ) (builtins.attrValues hosts);
+          test "ci-caches-tests" [ pkgs.jq ] ''
+            nix() {
+              case "$3" in
+                .#nixosConfigurations) echo '{"mini":"aarch64-linux"}' ;;
+                .#darwinConfigurations) echo '{}' ;;
+                .#homeConfigurations) echo '{"user@mini":"aarch64-linux"}' ;;
+                .#lib.ciCaches.hosts) echo "$caches" ;;
+                *) return 1 ;;
+              esac
+            }
+            export -f nix
+            export caches='{"mini":${builtins.toJSON hosts.Alvaros-Mac-mini}}'
+            bash ${../../.github/scripts/build-matrix.sh} | jq -e '
+              (.include | length) == 2 and
+              all(.include[]; .runner == "ubuntu-24.04-arm" and .substituters == (env.caches | fromjson | .mini))
+            '
+            if caches='{}' bash ${../../.github/scripts/build-matrix.sh} 2>err; then
+              exit 1
+            fi
+            grep -Eq 'missing caches for (user@)?mini$' err
+          '';
         mini-storage-tests =
           let
             inherit (miniSystem) fileSystems;
