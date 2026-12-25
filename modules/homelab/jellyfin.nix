@@ -1,4 +1,7 @@
-{ self, ... }:
+{ self, config, ... }:
+let
+  inherit (config.meta) tailnet;
+in
 {
   flake.modules.nixos.jellyfin =
     { config, ... }:
@@ -58,6 +61,43 @@
 
           enableBlocks = true;
           enableNowPlaying = true;
+        };
+      };
+    };
+
+  flake.modules.nixos.jellyfin-https =
+    { config, lib, ... }:
+    let
+      inherit (config.reverseProxy.services.jellyfin) host upstream;
+      magicHost = "${lib.toLower config.networking.hostName}.${tailnet}";
+      proxy = "reverse_proxy ${upstream}";
+    in
+    {
+      imports = with self.modules.nixos; [
+        jellyfin
+        cloudflare-acme
+        tailscale-client
+      ];
+
+      # A machine share grants access by port. Keep the Pi-only backends off 443.
+      networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 443 ];
+      security.acme.certs.${host}.domain = host;
+      services = {
+        tailscale.permitCertUid = config.services.caddy.user;
+        caddy = {
+          enable = true;
+          virtualHosts = {
+            ${host} = {
+              useACMEHost = host;
+              extraConfig = proxy;
+            };
+            ${magicHost}.extraConfig = ''
+              tls {
+                get_certificate tailscale
+              }
+              ${proxy}
+            '';
+          };
         };
       };
     };

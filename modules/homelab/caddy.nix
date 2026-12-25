@@ -67,6 +67,22 @@ in
 
     };
 
+  flake.modules.nixos.cloudflare-acme = { config, ... }: {
+    imports = [ inputs.agenix.nixosModules.default ];
+
+    # DNS validation keeps the listeners private and avoids a custom Caddy build.
+    age.secrets.cloudflare-dns.file = ../../secrets/cloudflare-dns.age;
+    security.acme = {
+      acceptTerms = true;
+      defaults = {
+        dnsProvider = "cloudflare";
+        environmentFile = config.age.secrets.cloudflare-dns.path;
+        # Pi-hole answers for the domain locally.
+        dnsResolver = "1.1.1.1:53";
+      };
+    };
+  };
+
   flake.modules.nixos.caddy =
     { lib, config, ... }:
     let
@@ -78,7 +94,7 @@ in
     in
     {
       imports = [
-        inputs.agenix.nixosModules.default
+        self.modules.nixos.cloudflare-acme
         self.modules.nixos.proxy-options
         self.modules.nixos.monitoring-options
       ];
@@ -108,23 +124,9 @@ in
           443
         ];
 
-        # A wildcard certificate through Cloudflare's DNS, so nothing needs to
-        # be reachable from the internet. Caddy can't do DNS challenges
-        # without a plugin, which means a custom build (compiled on the Pi);
-        # lego comes from the binary cache.
-        age.secrets.cloudflare-dns.file = ../../secrets/cloudflare-dns.age;
-        security.acme = {
-          acceptTerms = true;
-          certs.${domain} = {
-            domain = "*.${domain}";
-            extraDomainNames = [ domain ];
-            dnsProvider = "cloudflare";
-            environmentFile = config.age.secrets.cloudflare-dns.path;
-            # Ask Cloudflare's resolver whether the challenge record is up:
-            # the Pi's own resolver is Pi-hole, which answers for the domain
-            # locally.
-            dnsResolver = "1.1.1.1:53";
-          };
+        security.acme.certs.${domain} = {
+          domain = "*.${domain}";
+          extraDomainNames = [ domain ];
         };
 
         services.caddy = {

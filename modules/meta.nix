@@ -26,8 +26,8 @@ in
       default = "home.afresquet.com";
       description = ''
         Suffix of the Pi's services (`<service>.<domain>`), served over HTTPS
-        with a Let's Encrypt wildcard certificate. Only Pi-hole resolves it,
-        to the Pi's tailnet IP: there are no public records.
+        with a Let's Encrypt wildcard certificate. Pi-hole points these names
+        at the Pi. Public DNS points Jellyfin at the Mini's Tailscale IP.
       '';
     };
 

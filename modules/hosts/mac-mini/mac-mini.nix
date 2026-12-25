@@ -31,6 +31,7 @@ in
       git-server
       bazarr-whisper
       jellyfin-aurora
+      jellyfin-https
       navidrome
       aurral
       attic

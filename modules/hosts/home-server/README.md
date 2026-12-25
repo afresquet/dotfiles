@@ -65,9 +65,60 @@ This makes all tailnet clients route DNS through Pi-hole. The
 declaratively via `FTLCONF_dns_hosts`, so no Pi-hole UI clicking needed.
 
 Services are served over HTTPS at `<service>.home.afresquet.com` (the dashboard
-also at `home.afresquet.com`) with a Let's Encrypt wildcard certificate. These
-names exist only in Pi-hole, pointing at the Pi's tailnet IP, and Caddy listens
-on tailscale0 only: nothing is reachable from the internet.
+also at `home.afresquet.com`) with a Let's Encrypt wildcard certificate. Pi-hole
+points these names at the Pi's tailnet IP. Jellyfin also has a public DNS
+record for guests using the Mini directly over Tailscale.
+
+### Sharing Jellyfin
+
+Guests can use `https://alvaros-mac-mini.tail606ad7.ts.net` with MagicDNS
+enabled in their tailnet. Use the full name for a shared machine. Caddy
+requests this certificate from tailscaled, so keep HTTPS certificates
+enabled in the Mini's tailnet. Both names use the same TCP 443 grant.
+The public Cloudflare record in step 3 is only needed for guests using
+`jellyfin.home.afresquet.com`.
+
+1. Before deploying, re-encrypt the existing Cloudflare token for the Mini
+   as well as the Pi. On a machine with the owner's SSH identity and the
+   updated rules, run these Nushell commands with agenix 0.18.
+
+   ```nu
+   cd ~/dotfiles/secrets
+   with-env {EDITOR: ":"} { agenix -e cloudflare-dns.age }
+   agenix -c
+   ```
+
+   Include the updated ciphertext with the rules in the deployment. The
+   Mini needs the zone's DNS edit token to renew its own single-host
+   certificate. Keep the Pi's wildcard certificate on the Pi.
+2. On the Mini, run `nh os switch ~/dotfiles` with the updated checkout.
+   From a tailnet device, verify the Mini directly, bypassing Pi-hole.
+   Wait for ACME issuance if the certificate is still self-signed.
+
+   ```nu
+   curl -fsS https://alvaros-mac-mini.tail606ad7.ts.net/health
+   curl -fsS --resolve jellyfin.home.afresquet.com:443:100.112.167.16 https://jellyfin.home.afresquet.com/health
+   ```
+
+3. In Cloudflare's afresquet.com zone add a **DNS only** A record for
+   `jellyfin.home` pointing at `100.112.167.16`. Keep Pi-hole unchanged.
+   Check the address after re-enrolling the Mini. No router port forwards
+   are needed.
+4. Append this grant using the guest's Tailscale login and the existing
+   `mac-mini` host alias. Verify that the alias points to the Mini's current
+   Tailscale IPv4 address. Check for broader grants that include shared users.
+
+   ```json
+   { "src": ["relative@example.com"], "dst": ["mac-mini"], "ip": ["tcp:443"] }
+   ```
+
+   Share the Mini from Tailscale's Machines page. A full tailnet invitation
+   would give the guest the broad `autogroup:member` grant.
+5. Give the guest a separate non-admin Jellyfin account limited to the
+   intended libraries. From their device verify that
+   their chosen HTTPS address works and direct connections to
+   the Mini on ports 8096 and 18081 fail. If DNS fails, check whether their
+   resolver filters Tailscale addresses or their tailnet remapped the IP.
 
 ## 3. Router (Livebox 7)
 

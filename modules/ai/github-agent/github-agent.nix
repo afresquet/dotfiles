@@ -422,6 +422,8 @@ in
             secrets.github-webhook.path
           ];
           serviceConfig = {
+            # tailscaled can report NoState briefly after systemd marks it active.
+            ExecStartPre = "${tailscale} wait --timeout=30s";
             ExecStart = "${tailscale} funnel --https=${toString funnelPort} --set-path=${funnelPath} http://127.0.0.1:${toString port}";
             Restart = "on-failure";
             RestartSec = 60;

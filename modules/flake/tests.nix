@@ -84,6 +84,40 @@
             fi
             grep -Eq 'missing caches for (user@)?mini$' err
           '';
+        jellyfin-https-tests =
+          let
+            pi = self.nixosConfigurations.Home-Server.config;
+            inherit (config.meta) domain keys;
+            host = "jellyfin.${domain}";
+            magicHost = "alvaros-mac-mini.${config.meta.tailnet}";
+            inherit (miniSystem.services.caddy) virtualHosts;
+            inherit (miniSystem.networking) firewall;
+            cert = miniSystem.security.acme.certs.${host};
+            rules = import ../../secrets/agenix-rules.nix;
+          in
+          assert lib.elem 443 firewall.interfaces.tailscale0.allowedTCPPorts;
+          assert !(lib.elem 443 firewall.allowedTCPPorts);
+          assert lib.all (name: name == host || name == magicHost || lib.hasSuffix ":18081" name) (
+            lib.attrNames virtualHosts
+          );
+          assert miniSystem.services.tailscale.permitCertUid == miniSystem.services.caddy.user;
+          assert virtualHosts.${magicHost}.serverAliases == [ ];
+          assert virtualHosts.${magicHost}.useACMEHost == null;
+          assert !(miniSystem.security.acme.certs ? ${magicHost});
+          assert lib.hasInfix "get_certificate tailscale" virtualHosts.${magicHost}.extraConfig;
+          assert lib.hasSuffix "${virtualHosts.${host}.extraConfig}\n" virtualHosts.${magicHost}.extraConfig;
+          assert virtualHosts.${host}.serverAliases == [ ];
+          assert virtualHosts.${host}.useACMEHost == host;
+          assert virtualHosts.${host}.extraConfig == "reverse_proxy 127.0.0.1:8096";
+          assert cert.domain == host && cert.extraDomainNames == [ ];
+          assert
+            cert.dnsProvider == "cloudflare"
+            && cert.environmentFile == miniSystem.age.secrets.cloudflare-dns.path;
+          assert lib.elem keys.alvarosMacMiniHost rules."cloudflare-dns.age".publicKeys;
+          assert pi.services.caddy.virtualHosts.${host}.useACMEHost == domain;
+          assert pi.security.acme.certs.${domain}.domain == "*.${domain}";
+          assert pi.security.acme.certs.${domain}.dnsProvider == "cloudflare";
+          test "jellyfin-https-tests" [ ] "true";
         mini-storage-tests =
           let
             inherit (miniSystem) fileSystems;
@@ -351,6 +385,9 @@
               "github-agent.service"
               "tailscaled.service"
             ]
+            &&
+              funnel.serviceConfig.ExecStartPre
+              == "${lib.getExe system.services.tailscale.package} wait --timeout=30s"
             && lib.hasSuffix "--https=8443 --set-path=/github-webhook http://127.0.0.1:9871" funnel.serviceConfig.ExecStart;
           assert services.telegram.Install.WantedBy == [ "default.target" ];
           json "mini-services-tests" [
