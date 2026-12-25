@@ -74,9 +74,7 @@ in
       cfg = config.dashboard;
       port = 3000;
 
-      servicesByGroup = lib.foldl' (
-        acc: svc: acc // { ${svc.group} = (acc.${svc.group} or [ ]) ++ [ svc ]; }
-      ) { } (lib.attrValues cfg.services);
+      servicesByGroup = lib.groupBy (svc: svc.group) (lib.attrValues cfg.services);
 
       homepageServices = lib.concatMap (
         groupName:
