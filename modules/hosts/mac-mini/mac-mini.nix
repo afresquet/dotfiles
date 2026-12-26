@@ -66,6 +66,19 @@ in
     };
 
     # This Toshiba USB bridge resets and drops reads under UAS.
+    zramSwap = {
+      enable = true;
+      algorithm = "zstd";
+      memoryPercent = 50;
+    };
+    swapDevices = [
+      {
+        device = "/var/lib/swapfile";
+        size = 8192;
+        priority = 0;
+      }
+    ];
+
     boot.kernelParams = [ "usb-storage.quirks=0480:0900:u" ];
     fileSystems."/mnt/hdd" = {
       device = "/dev/disk/by-uuid/672c0557-c9c4-4aa4-b6c0-4448f49e44f6";
@@ -95,6 +108,11 @@ in
       ];
     };
     agentTelegram.secretFile = ../../../secrets/agent-telegram-mac-mini.age;
+    systemd.services.github-agent.serviceConfig = {
+      MemoryHigh = "5G";
+      MemoryMax = "6G";
+      MemorySwapMax = "4G";
+    };
     monitoring = {
       hosts = [
         "Dad-Server"

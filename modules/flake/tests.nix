@@ -127,8 +127,13 @@
               map (job: lib.nameValuePair job.job_name job.static_configs) monitoring.scrapeConfig.scrape_configs
             );
             layout = miniSystem.aurora.imageLayout;
+            inherit (miniSystem) zramSwap;
             devices = lib.mapAttrs (_: fs: fs.device) fileSystems;
           in
+          assert zramSwap.enable && zramSwap.algorithm == "zstd" && zramSwap.memoryPercent == 50;
+          assert lib.any (
+            swap: swap.device == "/var/lib/swapfile" && swap.size == 8192 && swap.priority < zramSwap.priority
+          ) miniSystem.swapDevices;
           assert
             devices == {
               "/" = "/dev/disk/by-uuid/${layout.rootUUID}";
@@ -589,11 +594,13 @@
                   $CC -O2 -Wall -Wextra -Werror ${../ai/agents/socket-guard.c} -o "$out"
                 ''
               }
+            limits = miniSystem.systemd.services.github-agent.serviceConfig;
             ''}
             ln -s ${../ai/agents/sessions.py} agent_sessions.py
             export PYTHONPATH="$PWD:${../ai/github-agent}"
             flake8 -j1 --ignore E501 ${../ai/github-agent}/*.py agent_sessions.py
             export AGENT_REGISTRY=${
+          assert limits.MemoryHigh == "5G" && limits.MemoryMax == "6G" && limits.MemorySwapMax == "4G";
               json "providers.json" {
                 github = lib.attrNames agents;
                 telegram = lib.mapAttrs (_: a: a.telegram.channel) telegramAgents;

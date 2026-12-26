@@ -226,5 +226,6 @@ of a large Rust repo has to fit in that.
   mini). Each item runs its own coordinator and implementer, so that many
   agent sessions can run in parallel. They all draw on the same
   account's limits.
-- **Memory:** agents and native ARM builds share 16 GiB with monitoring
-  and media services. Check memory pressure before increasing concurrency.
+- **Memory:** on the Mini, the dispatcher and all its jobs share a 6 GiB
+  RAM limit and 4 GiB of swap. Systemd starts reclaiming memory at 5 GiB.
+  These limits exclude builds run by the Nix daemon.
