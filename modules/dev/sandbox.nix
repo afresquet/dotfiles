@@ -85,6 +85,14 @@ let
     in
     {
       environment.systemPackages = [ launcher ];
+      # The macOS runner needs these Linux outputs before it can build vfkit's launcher.
+      system.build.sandboxGuest = lib.mkIf isDarwin (
+        guest.pkgs.writeText "sandbox-guest" ''
+          ${guest.config.microvm.kernel.out}
+          ${guest.config.microvm.initrdPath}
+          ${guest.config.microvm.storeDisk}
+        ''
+      );
     };
 in
 {

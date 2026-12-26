@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
+      guests: ${{ steps.matrix.outputs.guests }}
       any: ${{ steps.matrix.outputs.any }}
     steps:
       - uses: actions/checkout@v7
@@ -52,12 +53,46 @@ jobs:
           esac
           matrix=$(.github/scripts/build-matrix.sh --changed-since "$base")
           echo "$matrix" | jq .
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-          echo "any=$(jq '.include != []' <<<"$matrix")" >> "$GITHUB_OUTPUT"
+          {
+            echo "matrix=$matrix"
+            echo "guests=$(jq -c '[.include[] | select(.guest)]' <<<"$matrix")"
+            echo "any=$(jq '.include != []' <<<"$matrix")"
+          } >> "$GITHUB_OUTPUT"
+
+  guest:
+    needs: matrix
+    if: needs.matrix.outputs.guests != '[]'
+    runs-on: ubuntu-24.04-arm
+    environment: ${{ github.event_name == 'pull_request' && 'build' || '' }}
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.matrix.outputs.guests) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-nix
+        with:
+          patch-artifact: ${{ inputs.patch-artifact }}
+      - name: Build Linux sandbox for vfkit
+        env:
+          GUEST: ${{ matrix.guest }}
+        run: |
+          out=$(nix build --no-link --print-out-paths "$GUEST")
+          nix copy --to "file://$RUNNER_TEMP/guest" "$out"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sandbox-${{ matrix.config }}
+          path: ${{ runner.temp }}/guest
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
 
   build:
-    needs: matrix
-    if: needs.matrix.outputs.any == 'true'
+    needs: [matrix, guest]
+    if: >-
+      !cancelled() && needs.matrix.outputs.any == 'true'
+      && (needs.guest.result == 'success' || needs.guest.result == 'skipped')
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     environment: ${{ github.event_name == 'pull_request' && 'build' || '' }}
@@ -82,6 +117,20 @@ jobs:
       - uses: ./.github/actions/setup-nix
         with:
           patch-artifact: ${{ inputs.patch-artifact }}
+
+      - uses: actions/download-artifact@v7
+        if: matrix.guest
+        with:
+          name: sandbox-${{ matrix.config }}
+          path: ${{ runner.temp }}/guest
+      # Only trust this run's artifact on the ephemeral runner. PRs never publish it.
+      - name: Import Linux sandbox for vfkit
+        if: matrix.guest
+        env:
+          GUEST: ${{ matrix.guest }}
+        run: |
+          out=$(nix eval --raw "$GUEST.outPath")
+          nix copy --from "file://$RUNNER_TEMP/guest" --no-check-sigs "$out"
 
       # Leave time to cache successful outputs even if another build fails.
       - name: Build
@@ -120,7 +169,7 @@ jobs:
           .github/scripts/cachix-push.sh "$CACHE" "${substituters[@]}" <<<"$paths"
 
   report:
-    needs: [matrix, build]
+    needs: [matrix, guest, build]
     if: >-
       always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
       && (needs.matrix.result != 'success' || needs.matrix.outputs.any == 'true')

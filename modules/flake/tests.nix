@@ -67,17 +67,20 @@
             nix() {
               case "$3" in
                 .#nixosConfigurations) echo '{"mini":"aarch64-linux"}' ;;
-                .#darwinConfigurations) echo '{}' ;;
-                .#homeConfigurations) echo '{"user@mini":"aarch64-linux"}' ;;
+                .#darwinConfigurations) echo '{"mac":"aarch64-darwin"}' ;;
+                .#homeConfigurations) echo '{"user@mini":"aarch64-linux","user@mac":"aarch64-darwin"}' ;;
                 .#lib.ciCaches.hosts) echo "$caches" ;;
                 *) return 1 ;;
               esac
             }
             export -f nix
-            export caches='{"mini":${builtins.toJSON hosts.Alvaros-Mac-mini}}'
+            export caches='{"mini":${builtins.toJSON hosts.Alvaros-Mac-mini},"mac":["https://cache.nixos.org"]}'
             bash ${../../.github/scripts/build-matrix.sh} | jq -e '
-              (.include | length) == 2 and
-              all(.include[]; .runner == "ubuntu-24.04-arm" and .substituters == (env.caches | fromjson | .mini))
+              (.include | length) == 4 and
+              all(.include[] | select(.config | endswith("mini"));
+                .runner == "ubuntu-24.04-arm" and .substituters == (env.caches | fromjson | .mini)) and
+              all(.include[] | select(.config | endswith("mac")); .runner == "macos-latest") and
+              [.include[] | select(.guest) | .guest] == [".#darwinConfigurations.\"mac\".config.system.build.sandboxGuest"]
             '
             if caches='{}' bash ${../../.github/scripts/build-matrix.sh} 2>err; then
               exit 1
@@ -614,9 +617,15 @@
           flake8 -j1 --ignore E501 ${../ai/agents/telegram_bridge.py}
           python -B ${../../tests/telegram_test.py}
         '';
-        sandbox-tests = test "sandbox-tests" [ pkgs.gnutar ] ''
-          bash ${../../tests/sandbox.sh} ${../dev/sandbox.sh}
-        '';
+        sandbox-tests =
+          let
+            guest = self.darwinConfigurations.mac-afresquet.config.system.build.sandboxGuest;
+          in
+          assert guest.system == "aarch64-linux";
+          assert builtins.length (builtins.attrNames (builtins.getContext guest.text)) == 3;
+          test "sandbox-tests" [ pkgs.gnutar ] ''
+            bash ${../../tests/sandbox.sh} ${../dev/sandbox.sh}
+          '';
         dotfiles-sync-tests = test "dotfiles-sync-tests" [ pkgs.git ] ''
           bash ${../../tests/sync.sh} ${../nix/dotfiles-sync.sh}
         '';

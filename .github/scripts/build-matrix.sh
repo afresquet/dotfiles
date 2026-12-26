@@ -40,7 +40,9 @@ matrix=$(jq -cn \
       runner: (.value | runner),
       installable: ".#\($kind)Configurations.\"\(.key)\".\($attr)",
       substituters: ($caches[.key | split("@") | last] // error("missing caches for \(.key)"))
-    });
+    } + (if $kind == "darwin" then {
+      guest: ".#darwinConfigurations.\"\(.key)\".config.system.build.sandboxGuest"
+    } else {} end));
   { include:
       (($nixos | entries("nixos"; "config.system.build.toplevel"))
     + ($darwin | entries("darwin"; "config.system.build.toplevel"))
