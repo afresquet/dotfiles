@@ -566,11 +566,13 @@
         github-agent-tests =
           let
             inherit (miniSystem.githubAgent) allowedDomains;
+            limits = miniSystem.systemd.services.github-agent.serviceConfig;
             watch = lib.findFirst (
               p: lib.getName p == "github-agent-watch"
             ) null miniSystem.environment.systemPackages;
             script = pkgs.writeText "github-agent-watch" (builtins.unsafeDiscardStringContext watch.text);
           in
+          assert limits.MemoryHigh == "5G" && limits.MemoryMax == "6G" && limits.MemorySwapMax == "4G";
           assert lib.elem "api.flakehub.com" allowedDomains;
           assert lib.elem "flake-archives.flakehub.com" allowedDomains;
           assert !lib.elem "*.flakehub.com" allowedDomains;
@@ -594,13 +596,11 @@
                   $CC -O2 -Wall -Wextra -Werror ${../ai/agents/socket-guard.c} -o "$out"
                 ''
               }
-            limits = miniSystem.systemd.services.github-agent.serviceConfig;
             ''}
             ln -s ${../ai/agents/sessions.py} agent_sessions.py
             export PYTHONPATH="$PWD:${../ai/github-agent}"
             flake8 -j1 --ignore E501 ${../ai/github-agent}/*.py agent_sessions.py
             export AGENT_REGISTRY=${
-          assert limits.MemoryHigh == "5G" && limits.MemoryMax == "6G" && limits.MemorySwapMax == "4G";
               json "providers.json" {
                 github = lib.attrNames agents;
                 telegram = lib.mapAttrs (_: a: a.telegram.channel) telegramAgents;
