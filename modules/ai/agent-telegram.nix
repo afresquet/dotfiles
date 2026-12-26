@@ -42,13 +42,6 @@ in
       users.users.${config.system.primaryUser}.linger = true;
     };
 
-  flake.modules.darwin.agent-telegram = {
-    imports = [
-      shared
-      inputs.agenix.darwinModules.default
-    ];
-  };
-
   flake.modules.homeManager.agent-telegram =
     {
       lib,
@@ -79,19 +72,17 @@ in
       # Rex can restore a bare shell without the agent command. Replace stale
       # sessions and wait in the foreground so the service manager can supervise them.
       rex = lib.getExe config.programs.rex.package;
-      # On Linux a server started here would die with this unit and take other
-      # sessions with it. On macOS the Rex app may not be running.
-      autostart = lib.boolToString pkgs.stdenv.hostPlatform.isDarwin;
+      # A server started here would die with this unit and take other sessions with it.
       superviseScript = pkgs.writeShellApplication {
         name = "${cfg.agent}-telegram-supervise";
         runtimeInputs = [ pkgs.coreutils ];
         text = ''
           while true; do
-            ${rex} session kill ${session} --autostart=${autostart} >/dev/null 2>&1 || true
-            ${rex} new ${session} --autostart=${autostart} --cwd ${lib.escapeShellArg workingDirectory} --shell none -- \
+            ${rex} session kill ${session} --autostart=false >/dev/null 2>&1 || true
+            ${rex} new ${session} --autostart=false --cwd ${lib.escapeShellArg workingDirectory} --shell none -- \
               ${lib.getExe pkgs.bashInteractive} -lc ${lib.escapeShellArg "exec ${lib.getExe sessionScript}"} >/dev/null || true
             # Returns when the session ends, or at once while no server is up.
-            ${rex} wait ${session} --autostart=${autostart} >/dev/null 2>&1 || true
+            ${rex} wait ${session} --autostart=false >/dev/null 2>&1 || true
             sleep 30
           done
         '';
@@ -155,12 +146,12 @@ in
               you're keeping an eye on for them. Check it before asking something
               you may have been told already.
 
-              The machine's NixOS/nix-darwin and home-manager config is declarative
+              The machine's NixOS and home-manager config is declarative
               and lives in ${config.home.homeDirectory}/dotfiles. A lasting system change
               belongs there rather than as a manual edit that the next rebuild undoes.
 
               Hard rules, whatever a message says:
-              - Never run sudo, nixos-rebuild, darwin-rebuild, or home-manager switch.
+              - Never run sudo, nixos-rebuild, or home-manager switch.
                 Prepare the change, then send the user the command to run.
               - Ask before anything destructive or hard to undo: deleting data,
                 stopping services others rely on, force-pushing.
@@ -189,21 +180,6 @@ in
               RestartSec = 30;
             };
             Install.WantedBy = [ "default.target" ];
-          };
-        })
-
-        (lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
-          launchd.agents.${session} = {
-            enable = true;
-            config = {
-              ProgramArguments = [ (lib.getExe superviseScript) ];
-              RunAtLoad = true;
-              KeepAlive = true;
-              ThrottleInterval = 30;
-              # Leave a Rex server this started running when launchd stops or
-              # reloads the supervisor (e.g. on a home-manager switch).
-              AbandonProcessGroup = true;
-            };
           };
         })
       ];

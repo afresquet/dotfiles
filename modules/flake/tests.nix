@@ -24,19 +24,6 @@
       miniSystem = self.nixosConfigurations.Alvaros-Mac-mini.config;
       inherit (miniSystem) monitoring agents;
       miniHome = self.homeConfigurations."afresquet@Alvaros-Mac-mini".config;
-      darwinHome = inputs.home-manager.lib.homeManagerConfiguration {
-        pkgs = self.darwinConfigurations.mac-afresquet.pkgs;
-        modules = [
-          {
-            imports = with self.modules.homeManager; [
-              base
-              agent-telegram
-              obsidian-livesync
-            ];
-            agentTelegram.hostName = "test";
-          }
-        ];
-      };
       telegramAgents = miniHome.agents;
       alerts = lib.concatMap (
         host:
@@ -67,20 +54,17 @@
             nix() {
               case "$3" in
                 .#nixosConfigurations) echo '{"mini":"aarch64-linux"}' ;;
-                .#darwinConfigurations) echo '{"mac":"aarch64-darwin"}' ;;
-                .#homeConfigurations) echo '{"user@mini":"aarch64-linux","user@mac":"aarch64-darwin"}' ;;
+                .#homeConfigurations) echo '{"user@mini":"aarch64-linux"}' ;;
                 .#lib.ciCaches.hosts) echo "$caches" ;;
                 *) return 1 ;;
               esac
             }
             export -f nix
-            export caches='{"mini":${builtins.toJSON hosts.Alvaros-Mac-mini},"mac":["https://cache.nixos.org"]}'
+            export caches='{"mini":${builtins.toJSON hosts.Alvaros-Mac-mini}}'
             bash ${../../.github/scripts/build-matrix.sh} | jq -e '
-              (.include | length) == 4 and
-              all(.include[] | select(.config | endswith("mini"));
-                .runner == "ubuntu-24.04-arm" and .substituters == (env.caches | fromjson | .mini)) and
-              all(.include[] | select(.config | endswith("mac")); .runner == "macos-latest") and
-              [.include[] | select(.guest) | .guest] == [".#darwinConfigurations.\"mac\".config.system.build.sandboxGuest"]
+              (.include | length) == 2 and
+              all(.include[]; .runner == "ubuntu-24.04-arm" and .substituters == (env.caches | fromjson | .mini)) and
+              ([.include[].kind] == ["nixos","home"])
             '
             if caches='{}' bash ${../../.github/scripts/build-matrix.sh} 2>err; then
               exit 1
@@ -371,7 +355,7 @@
           assert lib.all (input: lib.elem input.outPath system.system.extraDependencies) [
             inputs.agenix
             inputs.rex
-            inputs.determinate
+            inputs.microvm
             inputs.iets.inputs.nixpkgs
             inputs.stylix.inputs.base16.inputs.fromYaml
           ];
@@ -430,7 +414,9 @@
             && !(lib.elem keys.homeServer publicKeys)
             && !(lib.elem keys.homeServerHost publicKeys)
           ) miniOnly;
-          assert !(self.darwinConfigurations ? Alvaros-Mac-mini);
+          assert lib.all (c: c.pkgs.stdenv.hostPlatform.isLinux) (
+            builtins.attrValues self.nixosConfigurations ++ builtins.attrValues self.homeConfigurations
+          );
           assert lib.elem "https://attic.${config.meta.domain}/fhs" mini.nix.settings.extra-substituters;
           assert lib.any (lib.hasPrefix "fhs:") mini.nix.settings.extra-trusted-public-keys;
           assert (mini.nix.settings.secret-key-files or [ ]) == [ ];
@@ -493,33 +479,21 @@
           test "mac-mini-tests" [ ] "";
         livesync-tests =
           let
-            home = darwinHome.config;
-            agent = home.launchd.agents.livesync.config;
-            args = agent.ProgramArguments;
-            guard = lib.replaceStrings [ "/bin/wait4path" ] [ "test -x" ] (builtins.elemAt args 2);
+            service = miniHome.systemd.user.services.livesync;
+            state = "${miniHome.xdg.dataHome}/livesync";
+            vault = "${miniHome.home.homeDirectory}/Obsidian/Alvaro";
           in
-          assert !(home.launchd.agents ? obsidian);
-          assert agent.KeepAlive && agent.RunAtLoad && agent.Umask == 63;
           assert
-            lib.drop 5 args == [
-              "--vault"
-              "${home.home.homeDirectory}/Obsidian/Alvaro"
-              "--settings"
-              "${home.home.homeDirectory}/Library/Application Support/LiveSync/settings.json"
-              "daemon"
+            service.Unit.ConditionPathIsDirectory == [
+              "${vault}/.obsidian"
+              "${state}/db"
             ];
-          test "livesync-tests" [ ] ''
-            start() {
-              sh -c ${lib.escapeShellArg guard} "${pkgs.coreutils}/bin/echo" db --vault "my vault" --settings settings daemon
-            }
-            mkdir db
-            echo '{}' > settings
-            if start; then exit 1; fi
-            mkdir -p "my vault/.obsidian"
-            start
-            : > settings
-            if start; then exit 1; fi
-          '';
+          assert service.Unit.ConditionFileNotEmpty == "${state}/settings.json";
+          assert service.Service.UMask == "0077" && service.Service.Restart == "always";
+          assert lib.hasSuffix " ${state}/db --vault ${vault} --settings ${state}/settings.json daemon" (
+            builtins.head service.Service.ExecStart
+          );
+          test "livesync-tests" [ ] "";
         furbo-tests =
           let
             pi = self.nixosConfigurations.Home-Server.config;
@@ -617,15 +591,9 @@
           flake8 -j1 --ignore E501 ${../ai/agents/telegram_bridge.py}
           python -B ${../../tests/telegram_test.py}
         '';
-        sandbox-tests =
-          let
-            guest = self.darwinConfigurations.mac-afresquet.config.system.build.sandboxGuest;
-          in
-          assert guest.system == "aarch64-linux";
-          assert builtins.length (builtins.attrNames (builtins.getContext guest.text)) == 3;
-          test "sandbox-tests" [ pkgs.gnutar ] ''
-            bash ${../../tests/sandbox.sh} ${../dev/sandbox.sh}
-          '';
+        sandbox-tests = test "sandbox-tests" [ pkgs.gnutar ] ''
+          bash ${../../tests/sandbox.sh} ${../dev/sandbox.sh}
+        '';
         dotfiles-sync-tests = test "dotfiles-sync-tests" [ pkgs.git ] ''
           bash ${../../tests/sync.sh} ${../nix/dotfiles-sync.sh}
         '';

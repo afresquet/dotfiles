@@ -7,9 +7,4 @@ in
     extra-substituters = [ substituter ];
     extra-trusted-public-keys = [ key ];
   };
-
-  flake.modules.darwin.cachix.determinateNix.customSettings = {
-    extra-substituters = [ substituter ];
-    extra-trusted-public-keys = [ key ];
-  };
 }

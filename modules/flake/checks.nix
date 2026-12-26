@@ -4,7 +4,6 @@
 let
   attrs = {
     nixos = c: c.config.system.build.toplevel;
-    darwin = c: c.config.system.build.toplevel;
     home = c: c.activationPackage;
   };
 in

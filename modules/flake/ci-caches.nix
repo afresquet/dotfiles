@@ -10,9 +10,7 @@ let
     value:
     builtins.match "([a-zA-Z0-9-]+[.]cachix[.]org-1|cache[.]nixos[.]org-1|aurora-nixos-1):[a-zA-Z0-9+/]+=*" value
     != null;
-  settings =
-    lib.mapAttrs (_: c: c.config.nix.settings) self.nixosConfigurations
-    // lib.mapAttrs (_: c: c.config.determinateNix.customSettings) self.darwinConfigurations;
+  settings = lib.mapAttrs (_: c: c.config.nix.settings) self.nixosConfigurations;
   hosts = lib.mapAttrs (
     _: s:
     lib.unique (

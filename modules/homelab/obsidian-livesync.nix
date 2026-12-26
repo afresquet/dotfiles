@@ -130,8 +130,7 @@
     }:
     let
       home = config.home.homeDirectory;
-      state = "${home}/Library/Application Support/LiveSync";
-      linuxState = "${config.xdg.dataHome}/livesync";
+      state = "${config.xdg.dataHome}/livesync";
       cli = lib.getExe' self.packages.${pkgs.stdenv.hostPlatform.system}.livesync-cli "livesync-cli";
     in
     {
@@ -141,40 +140,17 @@
           # A missing vault could otherwise propagate deletions to CouchDB.
           ConditionPathIsDirectory = [
             "${home}/Obsidian/Alvaro/.obsidian"
-            "${linuxState}/db"
+            "${state}/db"
           ];
-          ConditionFileNotEmpty = "${linuxState}/settings.json";
+          ConditionFileNotEmpty = "${state}/settings.json";
         };
         Service = {
-          ExecStart = "${cli} ${linuxState}/db --vault ${home}/Obsidian/Alvaro --settings ${linuxState}/settings.json daemon";
+          ExecStart = "${cli} ${state}/db --vault ${home}/Obsidian/Alvaro --settings ${state}/settings.json daemon";
           UMask = "0077";
           Restart = "always";
           RestartSec = 60;
         };
         Install.WantedBy = [ "default.target" ];
-      };
-
-      launchd.agents.livesync = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
-        enable = true;
-        config = {
-          ProgramArguments = [
-            "/bin/sh"
-            "-c"
-            ''/bin/wait4path "$0" && test -d "$1" && test -d "$3/.obsidian" && test -s "$5" && exec "$0" "$@"''
-            cli
-            "${state}/db"
-            "--vault"
-            "${home}/Obsidian/Alvaro"
-            "--settings"
-            "${state}/settings.json"
-            "daemon"
-          ];
-          KeepAlive = true;
-          RunAtLoad = true;
-          ThrottleInterval = 60;
-          Umask = 63;
-          StandardErrorPath = "${state}/daemon.log";
-        };
       };
     };
 }

@@ -103,23 +103,15 @@ in
       };
     };
 
-  flake.modules.homeManager.desktop =
-    { lib, pkgs, ... }:
-    {
-      imports = with self.modules.homeManager; [
-        base
-        alacritty
-        kitty
-        insomnia
-        stylix
-      ];
-
-      # Real copies rather than symlinks so Spotlight indexes the apps.
-      targets.darwin = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
-        copyApps.enable = true;
-        linkApps.enable = false;
-      };
-    };
+  flake.modules.homeManager.desktop = {
+    imports = with self.modules.homeManager; [
+      base
+      alacritty
+      kitty
+      insomnia
+      stylix
+    ];
+  };
 
   flake.modules.homeManager.linux-desktop =
     { lib, config, ... }:

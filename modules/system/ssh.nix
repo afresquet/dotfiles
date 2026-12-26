@@ -17,21 +17,6 @@ in
     };
   };
 
-  flake.modules.darwin.ssh =
-    { config, ... }:
-    {
-      services.openssh = {
-        enable = true;
-        # Noninteractive Nushell skips startup files. Supply the Nix paths Rex needs over SSH.
-        extraConfig = ''
-          PasswordAuthentication no
-          KbdInteractiveAuthentication no
-          PermitRootLogin no
-          SetEnv PATH=/Users/${config.system.primaryUser}/.nix-profile/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
-        '';
-      };
-    };
-
   flake.modules.homeManager.ssh = _: {
     programs.ssh = {
       enable = true;

@@ -36,9 +36,8 @@ in
         type = types.str;
         default = "afresquet";
         description = ''
-          Login name, the default `system.primaryUser` (NixOS, nix-darwin)
-          and `home.username`. A host with another account (the Pi's `pi`,
-          the work MacBook's) sets `system.primaryUser`, and its home config
+          Login name, the default `system.primaryUser` and `home.username`.
+          A host with another account (the Pi) sets `system.primaryUser`, and its home config
           reads it from there.
         '';
       };

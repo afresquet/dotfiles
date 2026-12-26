@@ -34,12 +34,6 @@
       ];
     };
 
-  flake.modules.darwin.rex = {
-    imports = [ self.modules.darwin.homebrew ];
-
-    homebrew.casks = [ "rex-app" ];
-  };
-
   flake.modules.homeManager.rex =
     { pkgs, ... }:
     {
@@ -67,7 +61,7 @@
 
       # Without it the first rex command starts a server that exits once its
       # last session closes, so nothing is running after a reboot. Lingering
-      # (nixos.rex) starts it at boot. The Macs' app runs the server itself.
+      # (nixos.rex) starts it at boot.
       services.rex.enable = pkgs.stdenv.hostPlatform.isLinux;
     };
 }

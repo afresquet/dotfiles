@@ -26,7 +26,7 @@ def claude_session(agent, phase, prompt, cwd, out, schema, write, protect):
     """Claude Code in print mode; `phases` holds each phase's arguments."""
     args = list(agent["phases"][phase])
     # Claude Code protects .git/config and .git/hooks itself, but not a
-    # clone that is laid out differently. Its file tools run outside Seatbelt,
+    # clone that is laid out differently. Its file tools run outside the shell sandbox,
     # so protected paths go into both sandbox denyWrite and permissions.deny.
     i = args.index("--settings") + 1
     settings = json.loads(Path(args[i]).read_text())
@@ -96,7 +96,7 @@ def codex_env(agent):
 
 
 def antigravity_env(agent):
-    # launchd's service account has no login keychain.
+    # The service account has no login keyring.
     return {"AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "true"}
 
 
@@ -214,16 +214,12 @@ def antigravity_session(agent, phase, prompt, cwd, out, schema, write, protect):
         *model_args(agent),
         "--output-format", "stream-json",
         "--json-schema", str(schema_file),
-        # agy's own sandbox and prompts are off: srt is the boundary, and
-        # two Seatbelt sandboxes don't nest.
+        # agy's own sandbox and prompts are off: srt enforces the sandbox.
         "--dangerously-skip-permissions",
         # Print mode takes the prompt as the flag's value, not on stdin.
         f"--print={prompt}",
     ]
     env = {
-        # agy runs commands in an interactive shell, whose /etc/bashrc
-        # (nix-darwin's) would otherwise replace PATH with the system's.
-        "__NIX_DARWIN_SET_ENVIRONMENT_DONE": "1",
         "CLAUDE_CODE_TMPDIR": agent["sandboxTmp"],
     }
 

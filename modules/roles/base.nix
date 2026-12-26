@@ -36,7 +36,6 @@ in
     {
       lib,
       config,
-      pkgs,
       ...
     }:
     {
@@ -86,12 +85,7 @@ in
       ];
 
       home.username = lib.mkDefault meta.user.name;
-      home.homeDirectory = lib.mkDefault (
-        if pkgs.stdenv.hostPlatform.isDarwin then
-          "/Users/${config.home.username}"
-        else
-          "/home/${config.home.username}"
-      );
+      home.homeDirectory = lib.mkDefault "/home/${config.home.username}";
 
       home.sessionVariables = {
         SHELL = lib.getExe config.programs.nushell.package;

@@ -48,19 +48,6 @@
             Install.WantedBy = [ "timers.target" ];
           };
         })
-
-        (lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
-          launchd.agents.dotfiles-sync = {
-            enable = true;
-            config = {
-              ProgramArguments = [ (lib.getExe syncScript) ];
-              StartInterval = interval * 60;
-              RunAtLoad = true;
-              StandardOutPath = "${config.home.homeDirectory}/Library/Logs/dotfiles-sync.log";
-              StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/dotfiles-sync.log";
-            };
-          };
-        })
       ];
     };
 }

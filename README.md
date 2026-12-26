@@ -1,8 +1,8 @@
 # dotfiles
 
-Nix flake for every machine I use: two NixOS desktops, a Raspberry Pi
-home server, Dad’s headless NixOS server, a headless Mac mini and a work
-MacBook. The Mini runs Aurora NixOS and the MacBook runs nix-darwin.
+NixOS and standalone Home Manager for five machines. The
+[work MacBook](https://github.com/afresquet/work-dotfiles) pins this flake
+for its shared home modules, overlays and Linux sandbox guest.
 
 | Host | Platform | System config | Home config |
 |------|----------|---------------|-------------|
@@ -11,8 +11,6 @@ MacBook. The Mini runs Aurora NixOS and the MacBook runs nix-darwin.
 | `Home-Server` (Raspberry Pi 5) | NixOS, aarch64 | `nixosConfigurations.Home-Server` | `homeConfigurations."pi@Home-Server"` |
 | `Dad-Server` | NixOS, x86_64 | `nixosConfigurations.Dad-Server` | None (system only) |
 | `Alvaros-Mac-mini` | Aurora NixOS, aarch64 | `nixosConfigurations.Alvaros-Mac-mini` | `homeConfigurations."afresquet@Alvaros-Mac-mini"` |
-| `mac-afresquet` (work MacBook) | nix-darwin, aarch64 | `darwinConfigurations.mac-afresquet` | `homeConfigurations."alvaro.fresquet@mac-afresquet"` |
-
 ## Layout
 
 The flake is [dendritic](https://github.com/mightyiam/dendritic): every
@@ -23,14 +21,14 @@ and `flake.nix` only lists inputs.
   `terminal/`, `cli/`, `dev/`, `ai/`, `apps/`, `gaming/`, `homelab/`.
 - Each file is an *aspect*: one concern (Tailscale, Hyprland, the issue
   agent) publishing a module per platform it touches as
-  `flake.modules.{nixos,darwin,homeManager}.<name>`. There are no enable
+  `flake.modules.{nixos,homeManager}.<name>`. There are no enable
   options: a machine has an aspect because its configuration imports it.
   Aspects import what they depend on; optional pairings are small
   integration aspects of their own (`monitoring-server-telegram`).
 - `modules/roles/` groups shared aspects into `nixos.core` (all NixOS hosts),
   `nixos.base` (adds LAN discovery, Bluetooth and managed Tailscale),
-  `nixos.desktop`, `nixos.server` (the Pi's infrastructure), `darwin.base`
-  (work MacBook), `homeManager.base` (every home, the Pi included),
+  `nixos.desktop`, `nixos.server` (the Pi's infrastructure),
+  `homeManager.base` (every home, the Pi included),
   `homeManager.desktop` (every graphical home) and
   `homeManager.linux-desktop` (Hyprland).
 - `modules/hosts/<host>/<host>.nix` builds a machine's system and home
@@ -59,7 +57,6 @@ The `nh` aliases from `modules/nix/nh.nix`, run from anywhere:
 |-------|------|
 | `noss` / `nost` / `nosb` | `nh os switch` / `test` / `boot` |
 | `nossl`, `nhmsl`, ... | the same against the local checkout |
-| `ndws` | `nh darwin switch` |
 | `nhms` | `nh home switch` |
 | `nca` | `nh clean all` |
 

@@ -3,8 +3,6 @@ let
   inherit (config) meta;
 in
 {
-  # nix-darwin's `system.primaryUser` on NixOS too, so aspects shared by both
-  # (and NixOS-only ones) name the user the same way.
   flake.modules.nixos.primary-user =
     { lib, ... }:
     {

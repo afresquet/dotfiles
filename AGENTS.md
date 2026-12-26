@@ -1,15 +1,16 @@
 # AGENTS.md
 
 Guidance for AI agents working in this repository. It is a Nix flake that
-configures six machines: two NixOS desktops, a Raspberry Pi home server,
-Dad’s NixOS server (no home config), a Mac mini on Aurora NixOS and a work
-MacBook on nix-darwin. `README.md` has the
+configures five NixOS machines: two desktops, a Raspberry Pi home server,
+Dad’s server (no home config) and a Mac mini on Aurora NixOS. The work
+MacBook lives in `afresquet/work-dotfiles` and pins this flake for its
+shared Home Manager modules, overlays and Linux VM guest. `README.md` has the
 host table and layout overview; this file is about how to change things
 without breaking them.
 
 ## Ground rules
 
-- Never run `sudo`, `nixos-rebuild`, `darwin-rebuild`, `home-manager switch`
+- Never run `sudo`, system rebuilds, `home-manager switch`
   or the `nh` aliases. Prepare the change, verify it evaluates, then hand the
   user the command to run. The same goes for anything over SSH to another
   host: give the command, don't run it.
@@ -52,7 +53,7 @@ without breaking them.
 
 ## Verifying a change
 
-Evaluate, don't build. Every host can be evaluated from a Mac or a Linux box;
+Evaluate, don't build. Every host can be evaluated from a Linux box;
 nothing needs the target hardware.
 
 ```sh
@@ -72,10 +73,10 @@ make sure it reports as many built as there are checks.
 The regression checks cover the GitHub agent, Telegram bridge, checkout
 sync, upgrade gate, backups and monitoring.
 The checks run the formatters and linters (nixfmt, statix, deadnix,
-shellcheck, shfmt, actionlint) and evaluate every configuration, NixOS,
-nix-darwin and home-manager alike, through one `eval-<kind>-<name>` check per
+shellcheck, shfmt, actionlint) and evaluate every configuration, NixOS
+and home-manager alike, through one `eval-<kind>-<name>` check per
 configuration (`modules/flake/checks.nix`), so a change is checked against
-every machine it can reach: `homeManager.base` is shared by all five home
+every machine it can reach: `homeManager.base` is shared by all four local home
 configs including the headless Pi, and the Mac mini's system config evaluates
 the Pi's whole NixOS config through `piConfig`. They don't build them. Shell
 scripts written in Nix use `writeShellApplication`, whose build runs
@@ -121,11 +122,11 @@ order list options merge in.
 flake.nix               inputs; outputs = mkFlake (import-tree ./modules)
 modules/
   flake/                the frame: systems, flake.modules (keyed), formatter,
-                        checks, packages + overlays, apps, darwinConfigurations
+                        checks, packages + overlays, apps, flake.lib
   meta.nix              flake-level values any file can read (tailnet,
                         wallpaper, SSH public keys)
   roles/                aspects that are sets of other aspects:
-                        nixos.{core,base,desktop,server}, darwin.base,
+                        nixos.{core,base,desktop,server},
                         homeManager.{base,desktop,linux-desktop}
   hosts/<host>/         one folder per machine: <host>.nix (its system and
                         home configurations), hardware-configuration.nix,
@@ -157,7 +158,7 @@ secrets/                agenix: keys.nix (public keys), agenix-rules.nix, *.age
 
 An aspect is one concern (Tailscale, the GitHub agent, Hyprland) in one file,
 which publishes a module for each platform it touches through flake-parts'
-`flake.modules.<class>.<name>`, class `nixos`, `darwin` or `homeManager`:
+`flake.modules.<class>.<name>`, class `nixos` or `homeManager`:
 
 ```nix
 # modules/dev/docker.nix
@@ -219,8 +220,8 @@ which publishes a module for each platform it touches through flake-parts'
 - **Values an aspect's platforms share** go in the file's `let` (the
   tailscale options module, the GitHub agent's webhook path, the Helix settings
   that also build the `hx` package).
-- **Platform**: in home-manager, test `pkgs.stdenv.hostPlatform.isLinux` /
-  `isDarwin` inside `config` (`lib.mkIf`), never to choose `imports`.
+- **Platform**: in home-manager, test `pkgs.stdenv.hostPlatform.isLinux`
+  inside `config` (`lib.mkIf`), never to choose `imports`.
 - **Coding agents**: the modules that run one unattended (`agent-telegram`,
   `github-agent`) take it by name (their `agent` option, default
   `meta.agent`) from the `agents` registry (`modules/ai/agents/`), and nothing
@@ -235,8 +236,8 @@ which publishes a module for each platform it touches through flake-parts'
   `allowUnfree`. A NixOS host passes its list to its home config as
   `nixosAllowedUnfree`, since standalone home-manager instantiates its own
   nixpkgs.
-- **The machine's user** is `config.system.primaryUser` in NixOS and darwin
-  modules (on NixOS, import `self.modules.nixos.primary-user`, which declares
+- **The machine's user** is `config.system.primaryUser` in NixOS
+  modules (import `self.modules.nixos.primary-user`, which declares
   it), and `config.home.username` / `config.home.homeDirectory` in
   home-manager. The checkout is `"${config.home.homeDirectory}/dotfiles"`.
   Don't hardcode `/home/<user>`.
@@ -258,7 +259,6 @@ which publishes a module for each platform it touches through flake-parts'
 | `nixos.base` | core, cachix, avahi, bluetooth, tailscale and the modifications overlay | desktops, Pi and Dad’s server |
 | `nixos.desktop` | `base`, GUI programs, gaming, audio, SDDM, Hyprland, ... | desktop, laptop |
 | `nixos.server` | `base`, pihole, caddy, dashboard, monitoring | the Pi (its apps are listed in its host file) |
-| `darwin.base` | Determinate Nix and its shared settings, cachix, nushell, rex (the app, a Homebrew cask), the overlays, stateVersion and platform | work MacBook |
 | `homeManager.base` | terminal tooling, shells, dotfiles-sync | every home, the Pi included |
 | `homeManager.desktop` | `base`, Stylix, alacritty, kitty, insomnia | every graphical home |
 | `homeManager.linux-desktop` | `desktop`, Hyprland and its programs, auto-upgrade | desktop, laptop |
@@ -266,15 +266,13 @@ which publishes a module for each platform it touches through flake-parts'
 The Mini combines `apple-silicon`, `core` and `mac-mini` in that order to
 preserve package and cache precedence. Its `tailscale-client` aspect sets
 the operator and leaves enrollment and Tailscale SSH to the operator.
-The work MacBook is updated by hand.
 
 ### Hosts
 
-`modules/hosts/<host>/<host>.nix` defines `flake.nixosConfigurations.<host>` (or
-`darwinConfigurations`) and `flake.homeConfigurations."<user>@<host>"`
+`modules/hosts/<host>/<host>.nix` defines `flake.nixosConfigurations.<host>`
+and `flake.homeConfigurations."<user>@<host>"`
 directly with `nixpkgs.lib.nixosSystem` (`nixos-raspberrypi.lib.nixosSystem`
-for the Pi and Aurora's pinned nixpkgs for the Mini),
-`nix-darwin.lib.darwinSystem` and
+for the Pi and Aurora's pinned nixpkgs for the Mini) and
 `home-manager.lib.homeManagerConfiguration`. There are no `specialArgs`:
 modules get `inputs` and `self` from the file they are written in. Host
 modules import their aspects and set what is particular to the machine:
@@ -286,7 +284,7 @@ modules import their aspects and set what is particular to the machine:
   `agentTelegram.hostName`, `hyprland.monitors` and workspace placement.
 
 A NixOS desktop's home config takes the system's `pkgs` (for its overlays) and
-its `allowedUnfree`; the Pi's and the Macs' home configs import nixpkgs with
+its `allowedUnfree`; the Pi's and the Mini's home configs import nixpkgs with
 the two overlays themselves (the Pi's system is on stable nixpkgs, its home on
 unstable).
 
@@ -390,24 +388,13 @@ holds public keys only; aspects and hosts read them as `config.meta.keys`.
 
 ## Platform notes
 
-- nix-darwin runs only its fixed activation slots. Custom
-  `system.activationScripts.<name>` entries are silently ignored; append to
-  `postActivation.text` with `lib.mkAfter`.
-- launchd daemons that run Nix store binaries wrap `ProgramArguments` in
-  `/bin/sh -c '/bin/wait4path "$0" && exec "$0" "$@"'` because `/nix` mounts
-  late at boot. See `modules/homelab/obsidian-livesync.nix`.
-- Apps that only ship as a signed macOS bundle are Homebrew casks: the aspect
-  imports `self.modules.darwin.homebrew` and appends to `homebrew.casks`.
-  Homebrew itself is installed by hand and updated on every activation.
 - The Mac mini is headless. The user applies changes over SSH. The system-wide `programs.nh` (with its cleanup timer) is
   NixOS-only; every home also has `nh` as a home-manager
   package.
 - Home-manager is standalone everywhere (not the NixOS module). It
   instantiates nixpkgs itself, which is why NixOS and home-manager keep
   separate unfree lists.
-- Nushell is every machine's login shell (`nixos.nushell`; on the MacBook
-  `darwin.nushell` only lists it in /etc/shells and the user ran `chsh`,
-  because nix-darwin sets shells only for `knownUsers`). Nothing hands off
+- Nushell is every machine's login shell (`nixos.nushell`). Nothing hands off
   from bash or zsh: Rex starts the login shell in its panes and resumes
   programs through it, which an exec'ing startup file breaks. Ghostty uses
   `ssh-env`, not `ssh-terminfo`, whose remote script is POSIX shell.

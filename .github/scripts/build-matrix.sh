@@ -23,14 +23,12 @@ drvs() {
 
 matrix=$(jq -cn \
   --argjson nixos "$(nix eval "$@" --json .#nixosConfigurations --apply "$systems")" \
-  --argjson darwin "$(nix eval "$@" --json .#darwinConfigurations --apply "$systems")" \
   --argjson home "$(nix eval "$@" --json .#homeConfigurations --apply "$systems")" \
   --argjson caches "$(nix eval "$@" --json .#lib.ciCaches.hosts)" \
   '
   def runner:
     { "x86_64-linux": "ubuntu-24.04",
-      "aarch64-linux": "ubuntu-24.04-arm",
-      "aarch64-darwin": "macos-latest" }[.]
+      "aarch64-linux": "ubuntu-24.04-arm" }[.]
     // error("no runner for \(.)");
   def entries($kind; $attr):
     to_entries | map({
@@ -40,12 +38,9 @@ matrix=$(jq -cn \
       runner: (.value | runner),
       installable: ".#\($kind)Configurations.\"\(.key)\".\($attr)",
       substituters: ($caches[.key | split("@") | last] // error("missing caches for \(.key)"))
-    } + (if $kind == "darwin" then {
-      guest: ".#darwinConfigurations.\"\(.key)\".config.system.build.sandboxGuest"
-    } else {} end));
+    });
   { include:
       (($nixos | entries("nixos"; "config.system.build.toplevel"))
-    + ($darwin | entries("darwin"; "config.system.build.toplevel"))
     + ($home | entries("home"; "activationPackage"))) }
   ')
 
@@ -67,7 +62,7 @@ trap cleanup EXIT
 old='{}'
 new='{}'
 if git worktree add --quiet --detach "$tmp/base" "$base" >&2; then
-  for kind in nixos darwin home; do
+  for kind in nixos home; do
     o=$(drvs "$tmp/base" "$kind" "$@") || o='{}'
     n=$(drvs . "$kind" "$@")
     old=$(jq -c --arg k "$kind" --argjson v "$o" '. + {($k): $v}' <<<"$old")

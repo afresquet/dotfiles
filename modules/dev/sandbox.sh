@@ -15,13 +15,5 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 tar --create --file="$work/input.tar" "${source_args[@]}"
 cd "$work"
-case "$SANDBOX_HYPERVISOR" in
-  qemu)
-    "$SANDBOX_RUNNER" -drive file=input.tar,format=raw,if=none,id=input,readonly=on \
-      -device virtio-blk-device,drive=input
-    ;;
-  vfkit)
-    "$SANDBOX_RUNNER" --device virtio-blk,path=input.tar,readonly
-    ;;
-  *) exit 2 ;;
-esac
+"$SANDBOX_RUNNER" -drive file=input.tar,format=raw,if=none,id=input,readonly=on \
+  -device virtio-blk-device,drive=input

@@ -113,39 +113,6 @@ in
       };
     };
 
-  flake.modules.darwin.auto-upgrade =
-    { config, pkgs, ... }:
-    {
-      imports = [ system ];
-
-      # A changed plist makes launchd kill the upgrade during activation.
-      # Keep store paths out of it.
-      environment.systemPackages = [
-        pkgs.upgrade-pending
-      ];
-
-      launchd.daemons.auto-upgrade.serviceConfig = {
-        Label = "org.nixos.auto-upgrade";
-        # A missed run can fire before launchd mounts /nix.
-        ProgramArguments = [
-          "/bin/sh"
-          "-c"
-          ''
-            /bin/wait4path /nix/store
-            bin=/run/current-system/sw/bin
-            # 1 is "nothing new"; anything else is a broken gate, so fail.
-            "$bin/upgrade-pending" "$1" /etc/${etcLock} || { rc=$?; [ "$rc" -eq 1 ] && exit 0; exit "$rc"; }
-            exec "$bin/darwin-rebuild" switch --refresh --flake "$0"
-          ''
-          "${repo}#${config.networking.hostName}"
-          repo
-        ];
-        StartInterval = 4 * 60 * 60;
-        StandardOutPath = "/var/log/auto-upgrade.log";
-        StandardErrorPath = "/var/log/auto-upgrade.log";
-      };
-    };
-
   flake.modules.homeManager.auto-upgrade =
     {
       lib,
@@ -170,15 +137,9 @@ in
       upgradeScript = pkgs.writeShellApplication {
         name = "home-manager-auto-upgrade";
         text = ''
-          # Timer and launchd environments have a bare PATH; home-manager shells
+          # Timers have a bare PATH; home-manager shells
           # out to nix, which lives in the system/default profile.
           export PATH="/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:$PATH"
-        ''
-        # launchd has no ExecCondition. Treat exit 1 as a skip and propagate errors.
-        + lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
-          ${checkCommand} || { rc=$?; [ "$rc" -eq 1 ] && exit 0; exit "$rc"; }
-        ''
-        + ''
           exec ${switch}
         '';
       };
@@ -243,22 +204,6 @@ in
               Persistent = true;
             };
             Install.WantedBy = [ "timers.target" ];
-          };
-        })
-
-        (lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
-          home.packages = [ upgradeScript ];
-
-          launchd.agents.home-manager-auto-upgrade = {
-            enable = true;
-            config = {
-              # Home Manager unloads changed agents during activation. Use a stable
-              # profile path so this switch survives its own reload.
-              ProgramArguments = [ "${config.home.profileDirectory}/bin/home-manager-auto-upgrade" ];
-              StartInterval = 4 * 60 * 60;
-              StandardOutPath = "${config.home.homeDirectory}/Library/Logs/home-manager-auto-upgrade.log";
-              StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/home-manager-auto-upgrade.log";
-            };
           };
         })
       ];
