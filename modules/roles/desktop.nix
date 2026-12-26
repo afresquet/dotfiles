@@ -120,7 +120,6 @@ in
         desktop
         wl-clipboard
         foot
-        anki
         calibre
         discord
         heroic
