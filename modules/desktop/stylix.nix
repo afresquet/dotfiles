@@ -4,21 +4,9 @@ let
 in
 {
   flake.modules.homeManager.stylix =
-    {
-      config,
-      lib,
-      pkgs,
-      ...
-    }:
+    { lib, pkgs, ... }:
     {
       imports = [ inputs.stylix.homeModules.stylix ];
-
-      assertions = [
-        {
-          assertion = config.stylix.release == "26.11";
-          message = "stylix: release is now ${config.stylix.release}; if it matches Home Manager (${config.home.version.release}), remove stylix.enableReleaseChecks = false and this assertion in modules/desktop/stylix.nix";
-        }
-      ];
 
       # Stylix names its GTK 3 theme (adw-gtk3) for GTK 4 as well, which makes
       # home-manager import that theme's stylesheet too. Left unset, GTK 4 apps
@@ -27,9 +15,6 @@ in
 
       stylix = {
         enable = true;
-        # Home Manager master bumped to 27.05 ahead of Stylix master (26.11;
-        # nix-community/stylix#2570).
-        enableReleaseChecks = false;
         image = meta.wallpaper;
         base16Scheme = "${pkgs.base16-schemes}/share/themes/catppuccin-mocha.yaml";
         polarity = "dark";

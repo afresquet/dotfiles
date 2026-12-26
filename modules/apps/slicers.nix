@@ -13,7 +13,6 @@
       home.packages = with pkgs; [
         bambu-studio
         orca-slicer
-        prusa-slicer
       ];
 
       # MakerWorld's "open in Bambu Studio" links. Through xdg-mime rather

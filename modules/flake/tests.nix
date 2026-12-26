@@ -133,6 +133,55 @@
           assert !(lib.elem "nofail" (data.options ++ home.options));
           assert !(fileSystems ? "/nix" || fileSystems ? "/nix/store");
           json "desktop-storage-tests" (lib.mapAttrs (_: fs: fs.device) fileSystems);
+        microcontrollers-tests =
+          let
+            eval = lib.evalModules {
+              modules = [
+                self.modules.nixos.microcontrollers
+                {
+                  options = {
+                    environment.systemPackages = lib.mkOption { type = lib.types.listOf lib.types.package; };
+                    users.users = lib.mkOption {
+                      type = lib.types.attrsOf (
+                        lib.types.submodule {
+                          options.extraGroups = lib.mkOption { type = lib.types.listOf lib.types.str; };
+                        }
+                      );
+                    };
+                    services.udev.packages = lib.mkOption { type = lib.types.listOf lib.types.package; };
+                  };
+                  config = {
+                    _module.args = { inherit pkgs; };
+                    system.primaryUser = "test";
+                  };
+                }
+              ];
+            };
+            rules = lib.findFirst (
+              p: lib.getName p == "platformio-udev-rules"
+            ) (throw "missing platformio-udev-rules") eval.config.services.udev.packages;
+            hosts = [
+              self.nixosConfigurations.Alvaro-Desktop.config
+              self.nixosConfigurations.Alvaro-Laptop.config
+            ];
+            hasPkg = name: list: lib.any (p: lib.getName p == name) list;
+          in
+          assert lib.all (
+            host:
+            hasPkg "arduino-ide" host.environment.systemPackages
+            && lib.elem "dialout" host.users.users.${host.system.primaryUser}.extraGroups
+            && hasPkg "openocd" host.services.udev.packages
+            && hasPkg "platformio-udev-rules" host.services.udev.packages
+            && !(hasPkg "platformio-core" (host.services.udev.packages ++ host.environment.systemPackages))
+          ) hosts;
+          assert !(lib.hasInfix "platformio-core" (builtins.unsafeDiscardStringContext rules.drvPath));
+          test "microcontrollers-tests" [ pkgs.diffutils ] ''
+            test -f ${rules}/lib/udev/rules.d/99-platformio-udev.rules
+            diff -u \
+              ${pkgs.platformio-core.src}/platformio/assets/system/99-platformio-udev.rules \
+              ${rules}/lib/udev/rules.d/99-platformio-udev.rules
+            ! grep -q 'platformio-core' ${pkgs.closureInfo { rootPaths = [ rules ]; }}/store-paths
+          '';
         mini-storage-tests =
           let
             inherit (miniSystem) fileSystems;
