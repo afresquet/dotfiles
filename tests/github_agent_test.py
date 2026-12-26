@@ -23,6 +23,12 @@ with patch.object(sys, "argv", ["agent", "cfg.json"]):
 
 
 class Tests(unittest.TestCase):
+    def test_coordinator_build_handoff(self):
+        prompt = Path(agent.__file__).with_name("coordinator.md").read_text()
+        prompt = " ".join(prompt.split())
+        self.assertIn("Do not run Nix", prompt)
+        self.assertIn("reproduction, choose `implement`", prompt)
+
     def test_registry(self):
         registry = json.loads(Path(os.environ["AGENT_REGISTRY"]).read_text())
         self.assertEqual(set(registry["github"]), set(agent_sessions.PROVIDERS))

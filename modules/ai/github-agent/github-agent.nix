@@ -333,6 +333,9 @@ in
             "sum.golang.org"
             "cache.nixos.org"
             "*.cachix.org"
+            # Pinned FlakeHub inputs redirect from the API to the archive host.
+            "api.flakehub.com"
+            "flake-archives.flakehub.com"
           ];
           description = "Where the agents' shell commands may connect (package registries, mostly).";
         };

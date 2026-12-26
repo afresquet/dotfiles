@@ -18,7 +18,8 @@ it.
    issue, it adds the issue's labels, milestone, parent, sub-issues and
    blockers, and numbers its checklist. While a blocker is open, it waits.
 3. The **coordinator**, a read-only session of the coding agent (`coordinator.md`),
-   decides whether to `ask`, `implement` or `skip`.
+   decides whether to `ask`, `implement` or `skip`. It reviews source and
+   available CI logs and leaves local reproduction and tests to the implementer.
 4. For an issue, the plan is posted, and the agent waits until you add
    `agent:plan-approved`. Follow-ups on its PR, and PRs you label yourself,
    don't wait.
@@ -186,8 +187,8 @@ Verify both agents' Linux sandbox policies before allowing jobs:
   with `builtins.getEnv` under `--no-pure-eval`). The dispatcher never runs
   repo hooks.
 - **Network:** only to `allowedDomains` (GitHub, the npm, PyPI, crates.io
-  and Go registries, cache.nixos.org, `*.cachix.org`). Add a repo's own
-  hosts there.
+  and Go registries, cache.nixos.org, `*.cachix.org`, and the FlakeHub API
+  and archive hosts for pinned inputs). Add a repo's own hosts there.
 - **Unix sockets:** the Antigravity implementer may connect to the Nix
   daemon and an existing `~/.cache/sccache/server.sock`. The guard pins
   those sockets at launch. A replacement needs a new session. Processes

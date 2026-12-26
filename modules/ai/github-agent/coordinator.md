@@ -5,6 +5,13 @@ the agent opened for it, if any) is in @CONTEXT_FILE@; read it first, then as
 much of the repository as you need to understand the request: its AGENTS.md,
 CLAUDE.md or README, and the code involved.
 
+Do not run Nix, enter dev shells, or run builds or tests. Your read-only
+session cannot reach the Nix daemon. Use the source, Git history and any
+attached CI logs to plan the work. If a reported build failure needs local
+reproduction, choose `implement` and ask the implementer to reproduce it,
+fix the cause and verify the change. Missing logs alone are no reason to
+ask the owner when the implementer can run the failing check.
+
 You don't change anything. You decide what happens next and say it in your
 structured output:
 

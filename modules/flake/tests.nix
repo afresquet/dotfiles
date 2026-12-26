@@ -560,11 +560,15 @@
             '';
         github-agent-tests =
           let
+            inherit (miniSystem.githubAgent) allowedDomains;
             watch = lib.findFirst (
               p: lib.getName p == "github-agent-watch"
             ) null miniSystem.environment.systemPackages;
             script = pkgs.writeText "github-agent-watch" (builtins.unsafeDiscardStringContext watch.text);
           in
+          assert lib.elem "api.flakehub.com" allowedDomains;
+          assert lib.elem "flake-archives.flakehub.com" allowedDomains;
+          assert !lib.elem "*.flakehub.com" allowedDomains;
           test "github-agent-tests" [ pkgs.python3 pkgs.python3Packages.flake8 pkgs.git ] ''
             (
               export PATH="$PWD:$PATH"
