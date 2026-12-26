@@ -105,6 +105,34 @@
           assert pi.security.acme.certs.${domain}.domain == "*.${domain}";
           assert pi.security.acme.certs.${domain}.dnsProvider == "cloudflare";
           test "jellyfin-https-tests" [ ] "true";
+        desktop-storage-tests =
+          let
+            desktop = self.nixosConfigurations.Alvaro-Desktop.config;
+            inherit (desktop) fileSystems;
+            inherit (desktop.disko) devices;
+            data = fileSystems."/mnt/ssd";
+            home = fileSystems."/home";
+          in
+          assert lib.attrNames devices.disk == [ "system" ];
+          assert
+            devices.disk.system.device == "/dev/disk/by-id/ata-Samsung_SSD_860_EVO_250GB_S4CJNF0N102688L";
+          assert fileSystems."/".device == "/dev/disk/by-partuuid/ef716a07-109c-4525-9984-555281445a05";
+          assert fileSystems."/boot".device == "/dev/disk/by-partuuid/2c70a204-5bbf-4140-9a2e-8316e622ae19";
+          assert
+            map (swap: swap.device) desktop.swapDevices
+            == [ "/dev/disk/by-partuuid/1fc1cda5-5d4d-41aa-8035-99f90cc1fdda" ];
+          assert data.device == "/dev/disk/by-uuid/efc34edf-9cd3-4111-8718-7435539db25f";
+          assert !(lib.hasInfix data.device devices._destroy);
+          assert !(lib.hasInfix "mkfs" devices.nodev."/mnt/ssd"._create);
+          assert lib.hasInfix "mount -t ext4 \"${data.device}\"" (
+            lib.head (lib.splitString "mount -t none" devices._mount)
+          );
+          assert lib.hasInfix "mount -t none \"/mnt${home.device}\"" devices._mount;
+          assert home.device == "/mnt/ssd/home" && lib.elem "bind" home.options;
+          assert lib.elem "/mnt/ssd" home.depends;
+          assert !(lib.elem "nofail" (data.options ++ home.options));
+          assert !(fileSystems ? "/nix" || fileSystems ? "/nix/store");
+          json "desktop-storage-tests" (lib.mapAttrs (_: fs: fs.device) fileSystems);
         mini-storage-tests =
           let
             inherit (miniSystem) fileSystems;

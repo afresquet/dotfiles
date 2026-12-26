@@ -18,10 +18,14 @@ in
             sunshine
             quickemu
             openlogi
+            inputs.disko.nixosModules.disko
             ./hardware-configuration.nix
           ];
 
-          networking.hostName = "Alvaro-Desktop";
+          networking = {
+            hostName = "Alvaro-Desktop";
+            interfaces.enp9s0.wakeOnLan.enable = true;
+          };
           users.users.${config.system.primaryUser}.openssh.authorizedKeys.keys = with keys; [
             afresquet
             alvaroLaptop
@@ -33,13 +37,67 @@ in
           boot.initrd.kernelModules = [ "amdgpu" ];
           services.xserver.videoDrivers = [ "amdgpu" ];
 
-          # Data SSD: don't drop into emergency mode if it's disconnected or fails.
-          fileSystems."/mnt/ssd".options = [
-            "noatime"
-            "nofail"
-          ];
+          # Match the installed GPT, including the unaligned start of swap.
+          disko.devices = {
+            disk.system = {
+              type = "disk";
+              device = "/dev/disk/by-id/ata-Samsung_SSD_860_EVO_250GB_S4CJNF0N102688L";
+              content = {
+                type = "gpt";
+                partitions = {
+                  ESP = {
+                    priority = 1;
+                    uuid = "2c70a204-5bbf-4140-9a2e-8316e622ae19";
+                    start = "4096";
+                    size = "512M";
+                    type = "EF00";
+                    content = {
+                      type = "filesystem";
+                      format = "vfat";
+                      mountpoint = "/boot";
+                    };
+                  };
+                  root = {
+                    priority = 2;
+                    uuid = "ef716a07-109c-4525-9984-555281445a05";
+                    type = "0700";
+                    alignment = 1;
+                    start = "1052672";
+                    end = "469937126";
+                    content = {
+                      type = "filesystem";
+                      format = "ext4";
+                      mountpoint = "/";
+                    };
+                  };
+                  swap = {
+                    priority = 3;
+                    uuid = "1fc1cda5-5d4d-41aa-8035-99f90cc1fdda";
+                    type = "8200";
+                    alignment = 1;
+                    start = "469937127";
+                    size = "18454938";
+                    content.type = "swap";
+                  };
+                };
+              };
+            };
 
-          networking.interfaces.enp9s0.wakeOnLan.enable = true;
+            # Mount the existing data partition without giving Disko a wipe or format step for it.
+            nodev = {
+              "/mnt/ssd" = {
+                device = "/dev/disk/by-uuid/efc34edf-9cd3-4111-8718-7435539db25f";
+                fsType = "ext4";
+                mountOptions = [ "noatime" ];
+              };
+              "/home" = {
+                device = "/mnt/ssd/home";
+                fsType = "none";
+                mountOptions = [ "bind" ];
+              };
+            };
+          };
+          fileSystems."/home".depends = [ "/mnt/ssd" ];
 
           security.polkit.extraConfig = ''
             polkit.addRule(function(action, subject) {
