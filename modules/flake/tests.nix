@@ -642,6 +642,9 @@
               cd ${../hosts/home-server/home-assistant}
               python -B ${../../tests/home_assistant.py}
             '';
+        codex-tests =
+          assert miniHome.programs.codex.settings.approvals_reviewer == "auto_review";
+          test "codex-tests" [ ] "";
         github-agent-tests =
           let
             inherit (miniSystem.githubAgent) allowedDomains;
