@@ -521,10 +521,17 @@
           );
           assert lib.elem "https://attic.${config.meta.domain}/fhs" mini.nix.settings.extra-substituters;
           assert lib.any (lib.hasPrefix "fhs:") mini.nix.settings.extra-trusted-public-keys;
-          assert (mini.nix.settings.secret-key-files or [ ]) == [ ];
+          assert mini.nix.settings.secret-key-files == [ "/etc/nix/signing-key.sec" ];
           assert !(lib.elem "https://nixos-raspberrypi.cachix.org" (caches mini.nix.settings));
           assert !(lib.any (lib.hasPrefix "nixos-raspberrypi.cachix.org-1:") (trusted mini.nix.settings));
-          assert !(lib.any (lib.hasPrefix "alvaros-mac-mini-1:") (trusted pi.nix.settings));
+          assert lib.elem "alvaros-mac-mini-1:giqVho0+L/l5+xMGZSyys7ntJxXAD+ga/zH/kELChBY=" (
+            trusted pi.nix.settings
+          );
+          assert (pi.nix.settings.secret-key-files or [ ]) == [ ];
+          assert pi.nix.settings.require-sigs or true;
+          assert pi.nix.settings.trusted-users == [ "root" ];
+          assert (pi.nix.settings.extra-trusted-users or [ ]) == [ ];
+          assert !(lib.hasInfix "alvaros-mac-mini-1:" self.lib.ciCaches.config);
           assert lib.all
             (
               host:

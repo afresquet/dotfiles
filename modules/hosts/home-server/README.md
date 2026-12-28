@@ -21,6 +21,33 @@ numeric owners, media group 169 and hardlinks. Check the mount before
 starting any writers. Keep Attic's database and its chunk store together
 when restoring a backup.
 
+### Deploying from the Mini
+
+The Mini's Nix daemon signs new local builds with `/etc/nix/signing-key.sec`
+(root-owned, mode 0600). Keep the key outside the checkout and Nix store.
+After reinstalling the Mini, restore the key before switching. Compare the
+public output of this command with the signing key in `home-server.nix`.
+
+```nu
+sudo sh -c 'nix key convert-secret-to-public < /etc/nix/signing-key.sec'
+```
+
+For initial setup or a key rotation, run both commands from the Mini.
+The Pi builds its own configuration once to install the public key.
+This also builds any local packages that predate signing on the Mini.
+
+```nu
+nh os switch ~/dotfiles
+nh os switch ~/dotfiles -H Home-Server --build-host pi@home-server --target-host pi@home-server
+```
+
+For subsequent deployments, omit `--build-host` to build on the Mini.
+Use `test` for a temporary activation or `switch` to persist it.
+
+```nu
+nh os test ~/dotfiles -H Home-Server --target-host pi@home-server
+```
+
 ## 1. agenix secrets
 
 Edit each from the dotfiles repo (`EDITOR` is set to Helix via home-manager):

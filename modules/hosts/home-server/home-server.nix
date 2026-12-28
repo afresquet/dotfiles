@@ -37,6 +37,11 @@ in
           networking.hostName = "Home-Server";
           system.primaryUser = "pi";
 
+          # Accept builds signed by the Mini without granting the SSH user Nix daemon trust.
+          nix.settings.extra-trusted-public-keys = [
+            "alvaros-mac-mini-1:giqVho0+L/l5+xMGZSyys7ntJxXAD+ga/zH/kELChBY="
+          ];
+
           agentTelegram.secretFile = ../../../secrets/agent-telegram-home-server.age;
           monitoring.serverHost = "alvaros-mac-mini.${tailnet}";
 

@@ -40,6 +40,8 @@ in
       github-agent
     ];
 
+    nix.settings.secret-key-files = [ "/etc/nix/signing-key.sec" ];
+
     # iets fetches missing inputs directly, outside the agent's HTTP proxy.
     # Match boot-m1n1's priority so both lists survive the merge.
     system.extraDependencies = lib.mkForce (
