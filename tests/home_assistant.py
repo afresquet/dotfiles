@@ -356,9 +356,18 @@ for index, (entity, active_state, resting) in enumerate([
 
 tree = load_package("christmas-tree")["automation"][0]
 schedule, clear_manual, choices = tree["actions"]
-cutoff, manual, leave_alone, timer_reset, automatic = choices["choose"]
+cutoff, manual, leave_alone, automatic = choices["choose"]
 assert cutoff["sequence"][-1]["action"] == "light.turn_off"
-assert {"trigger": "time", "at": "23:00:00", "id": "bedtime"} in tree["triggers"]
+assert automatic["sequence"] == [{"action": "light.turn_on", "target": {"entity_id": "light.christmas_tree"}}]
+assert "sensor.christmas_tree_power" not in json.dumps(tree)
+assert tree["triggers"] == [
+    {"trigger": "time", "at": "09:00:00", "id": "morning"},
+    {"trigger": "time", "at": "23:00:00", "id": "bedtime"},
+    {"trigger": "homeassistant", "event": "start"},
+    {"trigger": "state", "entity_id": "binary_sensor.household_home", "to": ["on", "off"]},
+    {"trigger": "state", "entity_id": "light.christmas_tree", "to": "off", "id": "switched_off"},
+    {"trigger": "state", "entity_id": "light.christmas_tree", "to": "on", "id": "switched_on"},
+]
 
 
 def tree_policy(hour, event, occupancy="on", previous="on", manual_date=""):
@@ -381,10 +390,10 @@ assert tree_policy(0, "presence") == "leave alone"
 assert tree_policy(1, "switched_off") == "leave alone"
 assert tree_policy(2, "presence", "off") == "off"
 assert tree_policy(3, "switched_on", "off") == "off"
-assert tree_policy(5, "timer") == "off"
+assert tree_policy(5, "start") == "leave alone"
 assert tree_policy(8, "switched_on") == "leave alone"
 assert tree_policy(9, "morning") == "daytime"
-assert tree_policy(22, "timer") == "daytime"
+assert tree_policy(22, "presence") == "daytime"
 assert tree_policy(15, "presence", "off") == "off"
 assert tree_policy(15, "presence", "unknown") == "leave alone"
 assert tree_policy(15, "switched_off") == "remember"

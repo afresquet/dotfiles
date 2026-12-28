@@ -6,7 +6,6 @@ input_text:
 automation:
   - id: christmas_tree
     alias: Christmas tree lights
-    # Queue the plug's own off event until the timer reset has finished.
     mode: queued
     triggers:
       - trigger: time
@@ -28,13 +27,6 @@ automation:
         entity_id: light.christmas_tree
         to: "on"
         id: switched_on
-      # The lights draw about 7.7 W. Their six-hour timer leaves the plug on.
-      - trigger: numeric_state
-        entity_id: sensor.christmas_tree_power
-        below: 1
-        for:
-          seconds: 30
-        id: timer
     actions:
       - variables:
           home: "{{ is_state('binary_sensor.household_home', 'on') }}"
@@ -50,8 +42,7 @@ automation:
             data:
               value: ""
       - choose:
-          - conditions: >-
-              {{ away or trigger.id == 'bedtime' or (not daytime and trigger.id == 'timer') }}
+          - conditions: "{{ away or trigger.id == 'bedtime' }}"
             sequence:
               - condition: state
                 entity_id: light.christmas_tree
@@ -72,31 +63,6 @@ automation:
           - conditions: "{{ not home or not daytime }}"
             sequence:
               - stop: Leave manual lighting alone
-          - conditions:
-              - condition: trigger
-                id: timer
-              - condition: state
-                entity_id: light.christmas_tree
-                state: "on"
-              - condition: numeric_state
-                entity_id: sensor.christmas_tree_power
-                below: 1
-            sequence:
-              - action: light.turn_off
-                target:
-                  entity_id: light.christmas_tree
-              - wait_template: "{{ is_state('light.christmas_tree', 'off') }}"
-                timeout: "00:00:10"
-                continue_on_timeout: false
-              - delay:
-                  seconds: 2
-              - condition: template
-                value_template: >-
-                  {{ 9 <= now().hour < 23 and
-                     (is_state('binary_sensor.household_home', 'on')) }}
-              - action: light.turn_on
-                target:
-                  entity_id: light.christmas_tree
           - conditions:
               - "{{ states('input_text.christmas_tree_manual_off') != now().date() | string }}"
               - condition: state
