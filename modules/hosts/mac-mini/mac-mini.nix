@@ -30,6 +30,7 @@ in
       media-backend
       git-server
       bazarr-whisper
+      home-assistant-voice
       jellyfin-aurora
       jellyfin-https
       navidrome

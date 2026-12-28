@@ -15,6 +15,12 @@ in
       '';
     };
 
+    piAddress = mkOption {
+      type = types.str;
+      default = "100.85.40.30";
+      description = "Home Server Tailscale IPv4 address for source restrictions on the Mini.";
+    };
+
     macMiniAddress = mkOption {
       type = types.str;
       default = "100.112.167.16";

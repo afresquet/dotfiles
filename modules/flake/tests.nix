@@ -271,6 +271,31 @@
           assert (builtins.head jobs.wireguard).targets == [ "${miniSystem.vpn.address}:9586" ];
           assert (builtins.head jobs.qbittorrent).targets == [ "${monitoring.targetHost}:17871" ];
           json "mini-storage-tests" devices;
+        assist-tests =
+          let
+            inherit (miniSystem.networking) firewall;
+            inherit (miniSystem.services) wyoming;
+            inherit (miniSystem.systemd) services;
+            check =
+              name: port:
+              let
+                server = wyoming.${name}.servers.assist;
+                forward = services."assist-${name}-forward";
+                address = "127.0.0.1:${toString port}";
+              in
+              server.enable
+              && !server.zeroconf.enable
+              && server.uri == "tcp://${address}"
+              && lib.elem port firewall.interfaces.tailscale0.allowedTCPPorts
+              && !(lib.elem port firewall.allowedTCPPorts)
+              && lib.hasSuffix "TCP4-LISTEN:${toString port},bind=${config.meta.macMiniAddress},range=${config.meta.piAddress}/32,reuseaddr,fork TCP4:${address}" forward.serviceConfig.ExecStart
+              && !(self.nixosConfigurations.Home-Server.config.systemd.services ? "wyoming-${name}-assist");
+          in
+          assert check "piper" 10200 && check "faster-whisper" 10300;
+          assert wyoming.piper.servers.assist.voice == "en_US-lessac-medium";
+          assert wyoming.faster-whisper.servers.assist.model == "small.en";
+          assert wyoming.faster-whisper.servers.assist.language == "en";
+          test "assist-tests" [ ] "";
         bazarr-whisper-tests =
           let
             inherit (miniSystem.services.bazarr) settings package;

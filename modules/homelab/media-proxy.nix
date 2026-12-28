@@ -1,8 +1,7 @@
 { self, config, ... }:
 let
-  inherit (config.meta) macMiniAddress;
+  inherit (config.meta) macMiniAddress piAddress;
   port = 18081;
-  piAddress = "100.85.40.30";
 in
 {
   flake.modules.nixos.media-backend = { lib, config, ... }: {
