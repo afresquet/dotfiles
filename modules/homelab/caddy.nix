@@ -67,11 +67,11 @@ in
 
     };
 
-  flake.modules.nixos.cloudflare-acme = { config, ... }: {
+  flake.modules.nixos.cloudflare-acme = { lib, config, ... }: {
     imports = [ inputs.agenix.nixosModules.default ];
 
     # DNS validation keeps the listeners private and avoids a custom Caddy build.
-    age.secrets.cloudflare-dns.file = ../../secrets/cloudflare-dns.age;
+    age.secrets.cloudflare-dns.file = lib.mkDefault ../../secrets/cloudflare-dns.age;
     security.acme = {
       acceptTerms = true;
       defaults = {

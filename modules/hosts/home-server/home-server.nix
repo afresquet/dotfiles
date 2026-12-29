@@ -23,6 +23,7 @@ in
             inputs.nixos-raspberrypi.nixosModules.raspberry-pi-5.base
             inputs.nixos-raspberrypi.nixosModules.sd-image
             server
+            dad-web-dns
             media-proxy
             overnight-upgrades
             home-assistant-proxy

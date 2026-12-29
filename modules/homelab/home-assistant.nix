@@ -65,6 +65,15 @@
       ];
 
       options.home-assistant-container = {
+        dataDirMode = lib.mkOption {
+          type = lib.types.enum [
+            "0700"
+            "0755"
+          ];
+          default = "0755";
+          description = "Permissions on the root-owned Home Assistant configuration directory.";
+        };
+
         packages = lib.mkOption {
           type = lib.types.attrsOf lib.types.path;
           default = { };
@@ -97,7 +106,7 @@
         ];
 
         systemd.tmpfiles.rules = [
-          "d ${dataDir} 0755 root root -"
+          "d ${dataDir} ${cfg.dataDirMode} root root -"
         ];
 
         # HomeKit discovery uses mDNS, but pairing needs a TCP port per bridge.

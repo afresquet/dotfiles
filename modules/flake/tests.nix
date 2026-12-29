@@ -38,6 +38,92 @@
     in
     {
       checks = {
+        homekit-doorbell-tests =
+          let
+            dad = self.nixosConfigurations.Dad-Server.config;
+            startup = dad.systemd.services.podman-home-assistant.serviceConfig.ExecStartPre;
+          in
+          assert !(lib.any (lib.hasInfix "core.config_entries") startup);
+          assert !(dad.virtualisation.oci-containers.containers ? go2rtc);
+          assert !(dad.systemd.user.services ? start-go2rtc);
+          test "homekit-doorbell-tests" [ ] "true";
+        dad-web-tests =
+          let
+            dad = self.nixosConfigurations.Dad-Server.config;
+            docker = "docker.dad.afresquet.com";
+            assistant = "home-assistant.dad.afresquet.com";
+            pi = self.nixosConfigurations.Home-Server.config;
+            dns = pi.virtualisation.oci-containers.containers.pihole.environment;
+            cert = dad.security.acme.certs.${docker};
+            renewal = dad.systemd.services."acme-order-renew-${docker}".serviceConfig;
+            inherit (dad.services) cockpit caddy;
+            inherit (dad.networking) firewall;
+            user = dad.users.users.jorge;
+            rtspClosed =
+              rules:
+              !(lib.elem 8554 rules.allowedTCPPorts)
+              && !(lib.any (r: r.from <= 8554 && r.to >= 8554) rules.allowedTCPPortRanges);
+            rules = import ../../secrets/agenix-rules.nix;
+            proxy =
+              name: address:
+              let
+                vhost = caddy.virtualHosts.${name};
+              in
+              vhost.useACMEHost == docker
+              && lib.hasInfix "@outside not remote_ip 192.168.68.0/22 100.69.111.53 100.92.87.28 100.98.179.107\n" vhost.extraConfig
+              && lib.hasInfix "respond @outside 403" vhost.extraConfig
+              && lib.hasInfix "reverse_proxy ${address}" vhost.extraConfig;
+          in
+          assert dad.age.secrets.cloudflare-dns.file == ../../secrets/cloudflare-dns-dad.age;
+          assert
+            rules."cloudflare-dns-dad.age".publicKeys == [
+              config.meta.keys.afresquet
+              config.meta.keys.dadServerHost
+            ];
+          assert !(lib.elem config.meta.keys.dadServerHost rules."cloudflare-dns.age".publicKeys);
+          assert cert.domain == docker && cert.extraDomainNames == [ assistant ];
+          assert cert.dnsProvider == "cloudflare" && cert.environmentFile == null;
+          assert !(renewal ? EnvironmentFile);
+          assert lib.elem "CLOUDFLARE_DNS_API_TOKEN_FILE:${dad.age.secrets.cloudflare-dns.path}"
+            renewal.LoadCredential;
+          assert caddy.enable && proxy docker "127.0.0.1:9090" && proxy assistant "127.0.0.1:8123";
+          assert lib.all (ip: lib.elem ip dad.home-assistant-container.trustedProxies) [
+            "127.0.0.1"
+            "100.64.0.0/10"
+            "fd7a:115c:a1e0::/48"
+          ];
+          assert lib.elem 443 firewall.interfaces.enp3s0.allowedTCPPorts;
+          assert lib.elem 443 firewall.interfaces.tailscale0.allowedTCPPorts;
+          assert dns.FTLCONF_misc_dnsmasq_lines == "host-record=${docker},${assistant},100.89.124.110";
+          assert !(lib.elem 443 firewall.allowedTCPPorts || cockpit.openFirewall);
+          assert
+            dad.systemd.sockets.cockpit.listenStreams == [
+              ""
+              "127.0.0.1:9090"
+            ];
+          assert cockpit.enable && lib.any (p: p.pname == "cockpit-podman") cockpit.plugins;
+          assert lib.elem "https://${docker}" cockpit.allowed-origins && !cockpit.settings.WebService.LoginTo;
+          assert user.isNormalUser && user.linger && user.autoSubUidGidRange;
+          assert lib.elem "d /var/lib/home-assistant 0700 root root -" dad.systemd.tmpfiles.rules;
+          assert !(lib.any (lib.hasPrefix "d /var/lib/home-assistant 0755 ") dad.systemd.tmpfiles.rules);
+          assert lib.elem "--network=host"
+            dad.virtualisation.oci-containers.containers.home-assistant.extraOptions;
+          assert rtspClosed firewall && lib.all rtspClosed (lib.attrValues firewall.interfaces);
+          assert user.openssh.authorizedKeys.keys == [ config.meta.keys.jorgeMacBook ];
+          assert
+            !(lib.elem config.meta.keys.jorgeMacBook
+              dad.users.users.${dad.system.primaryUser}.openssh.authorizedKeys.keys
+            );
+          assert
+            !dad.services.openssh.settings.PasswordAuthentication
+            && !dad.services.openssh.settings.KbdInteractiveAuthentication;
+          assert
+            !(lib.any (g: lib.elem g user.extraGroups) [
+              "wheel"
+              "podman"
+              "docker"
+            ]);
+          json "dad-web-tests" dad.system.build.toplevel.drvPath;
         ci-caches-tests =
           let
             inherit (self.lib.ciCaches) hosts config;

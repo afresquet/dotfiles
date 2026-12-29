@@ -4,6 +4,7 @@
   alvaroDesktop = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDHTRDzddRLTvDOW2xY2mRunvH0ues6UOKYhUAP3WY4l afresquet@nixos";
   alvaroLaptop = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKsMkcVXZB5KeX7DbBVLx7rvV3M58ra+JErljehSloJF afresquet@alvaro-laptop";
   alvarosMacMini = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILPHoc0Z8Rikc7w9UDCGQRBvZND9g5VnQKb18X2GAJQW afresquet@mac-mini";
+  jorgeMacBook = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHWw7Uv4ey612hXrBk5yNNDIjmnfQqFUv9YUX9CcHTqk jorgefresquet@MBP-de-Jorge";
   homeServer = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC7Uq8d/AuGxFNLdN1Ukyw62JaqVIK8b1bWUcJV0hbIJ afresquet@home-server";
   # Client-only: authorized on every host, but nothing is authorized on it.
   alvaroPhone = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBKDL0xpENguv/qT2Pz8OFwBBqm0R9UHiWGO6MUCMSfxqCD8cFuPCEr5FOewueJfb8DtKJ7VYPdmWTkbYzn9DcXY= afresquet@phone";

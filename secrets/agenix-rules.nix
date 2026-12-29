@@ -52,8 +52,11 @@ in
     keys.homeServer
     keys.homeServerHost
   ];
-  # Cloudflare API token for the Pi's wildcard and Mini's Jellyfin certificates (DNS challenge):
-  # CLOUDFLARE_DNS_API_TOKEN= line, Zone:DNS:Edit on afresquet.com.
+  "cloudflare-dns-dad.age".publicKeys = [
+    keys.afresquet
+    keys.dadServerHost
+  ];
+  # Shared by the Pi and Mini. Dad has a separately revocable token.
   "cloudflare-dns.age".publicKeys = [
     keys.alvarosMacMiniHost
     keys.afresquet

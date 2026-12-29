@@ -46,6 +46,7 @@ in
             overnight-upgrades
             bootloader
             home-assistant
+            dad-web
             monitoring-agent
             inputs.disko.nixosModules.disko
             ./hardware-configuration.nix
@@ -64,11 +65,15 @@ in
             };
           };
 
-          # The Pi's Caddy (home-assistant-dad.<domain>), over the tailnet.
-          home-assistant-container.trustedProxies = [
-            "100.64.0.0/10"
-            "fd7a:115c:a1e0::/48"
-          ];
+          home-assistant-container = {
+            # HA rewrites its integration credentials with world-readable file modes.
+            dataDirMode = "0700";
+            # The Pi's Caddy (home-assistant-dad.<domain>), over the tailnet.
+            trustedProxies = [
+              "100.64.0.0/10"
+              "fd7a:115c:a1e0::/48"
+            ];
+          };
 
           # Joins with a key created with tag:dad; the flag must match the
           # key's tags, or `tailscale up` refuses it.
