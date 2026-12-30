@@ -847,6 +847,24 @@
           test "taildrop-tests" [ ] ''
             bash ${../../tests/taildrop.sh} ${../system/taildrop-receive.sh}
           '';
+        swayosd-tests =
+          let
+            desktopHomes = [
+              self.homeConfigurations."afresquet@Alvaro-Laptop".config
+              self.homeConfigurations."afresquet@Alvaro-Desktop".config
+            ];
+          in
+          assert lib.all (
+            home:
+            let
+              unit = home.systemd.user.services.swayosd.Unit;
+            in
+            lib.elem "graphical-session.target" unit.PartOf
+            && lib.elem "pipewire-pulse.service" unit.PartOf
+            && lib.elem "graphical-session.target" unit.After
+            && lib.elem "pipewire-pulse.service" unit.After
+          ) desktopHomes;
+          test "swayosd-tests" [ ] "";
         monitoring-tests = test "monitoring-tests" [ pkgs.prometheus.cli ] ''
           promtool check config --syntax-only ${json "prometheus.yml" monitoring.scrapeConfig}
           promtool check rules ${

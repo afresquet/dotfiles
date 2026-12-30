@@ -58,5 +58,12 @@
           }
         '';
       };
+
+      # swayosd 0.3.2 panics on a dropped PulseAudio connection and stays alive
+      # with a closed channel. Restart it whenever pipewire-pulse restarts.
+      systemd.user.services.swayosd.Unit = {
+        PartOf = [ "pipewire-pulse.service" ];
+        After = [ "pipewire-pulse.service" ];
+      };
     };
 }
