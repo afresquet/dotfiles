@@ -10,9 +10,9 @@ device, with Pi-hole acting as the tailnet DNS.
 
 ## 0. Hosts and disk
 
-The Pi runs DNS, Caddy, Homepage, Music Assistant, home automation,
+The Pi runs DNS, Caddy, Homepage, home automation,
 Prometheus, Grafana and Loki.
-The Mini runs Nixflix, the Mullvad namespace, Attic and Soft Serve.
+The Mini runs Nixflix, Music Assistant, the Mullvad namespace, Attic and Soft Serve.
 Run the media, VPN and Git commands below on the Mini. Keep the Pi's
 Tailscale address in `meta.piAddress` current if it is re-enrolled.
 
@@ -508,21 +508,21 @@ in `/var/lib/slskd/`, downloads in `/mnt/hdd/downloads/slskd/complete/` and
 
 URL: `https://music-assistant.home.afresquet.com/`
 
-Plays the Navidrome library (§9) on the speakers (the HomePod over AirPlay,
-Sonos natively). The official container (`modules/homelab/music-assistant.nix`),
-on the host network, with its state in `/var/lib/music-assistant/`. At
-home, without Tailscale: `http://<Pi's LAN IP>:8095`. Set up in
-its UI, once:
+Music Assistant plays the Navidrome library (§9) on the Sonos speakers.
+The container uses the Mini's host network and stores its state in
+`/var/lib/music-assistant/`. The LAN URL is `http://<Mini's LAN IP>:8095`.
+Use the Mini's wired LAN address for the stream server so speakers can
+reach it on port 8097.
 
 1. Create the admin account on first visit.
-2. Settings → Providers → add **OpenSubsonic**: URL `http://alvaros-mac-mini`, port
+2. Settings → Music → add **Open Subsonic** with URL `http://127.0.0.1`, port
    `4533`, your Navidrome login. Add the **Subsonic Scrobble** plugin too, so
    plays reach Navidrome and from there Aurral's recommendations.
-3. Settings → Providers → add **AirPlay** and **Sonos**; the speakers show up
-   on their own (mDNS).
-4. In Home Assistant: Settings → Devices & services → add **Music
-   Assistant**, URL `http://127.0.0.1:8095`, to play from automations and
-   dashboards.
+3. Enable **Sonos** and **AirPlay** for automatic speaker discovery on `end0`.
+4. In Music Assistant, point the **Home Assistant** plugin at
+   `https://home-assistant.home.afresquet.com`.
+5. In Home Assistant on the Pi, add **Music Assistant** under Settings →
+   Devices & services using `http://<Mini's LAN IP>:8095`.
 
 ## VPN namespace (Mullvad WireGuard via `vpn-confinement`)
 

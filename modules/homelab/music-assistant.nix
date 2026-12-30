@@ -3,12 +3,13 @@
   flake.modules.nixos.music-assistant =
     let
       dataDir = "/var/lib/music-assistant";
+      port = 8095;
     in
     {
-      imports = [
-        self.modules.nixos.podman
-        self.modules.nixos.caddy
-        self.modules.nixos.dashboard
+      imports = with self.modules.nixos; [
+        podman
+        proxy-options
+        dashboard-options
       ];
 
       virtualisation.oci-containers.containers.music-assistant = {
@@ -23,9 +24,10 @@
 
       systemd.tmpfiles.rules = [ "d ${dataDir} 0750 root root -" ];
 
-      networking.firewall = {
+      networking.firewall.interfaces.end0 = {
+        allowedUDPPorts = [ 5353 ];
         allowedTCPPorts = [
-          8095
+          port
           8097
           5000
           7000
@@ -38,7 +40,7 @@
         ];
       };
 
-      reverseProxy.services.music-assistant.upstream = "127.0.0.1:8095";
+      reverseProxy.services.music-assistant.upstream = "127.0.0.1:${toString port}";
 
       dashboard.services.music-assistant = {
         group = "Media";

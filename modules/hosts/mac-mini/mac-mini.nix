@@ -30,6 +30,7 @@ in
       jellyfin-aurora
       jellyfin-https
       navidrome
+      music-assistant
       aurral
       attic
       data-brokers

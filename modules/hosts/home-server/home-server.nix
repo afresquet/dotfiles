@@ -32,7 +32,6 @@ in
             home-assistant-proxy
             furbo
             zigbee
-            music-assistant
             obsidian-livesync
             projector
             monitoring-server-telegram

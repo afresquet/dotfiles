@@ -411,6 +411,7 @@
               "slskd"
               "radarr"
               "navidrome"
+              "music-assistant"
             ];
           assert !(lib.elem 18081 miniSystem.networking.firewall.allowedTCPPorts);
           assert lib.elem 18081 miniSystem.networking.firewall.interfaces.tailscale0.allowedTCPPorts;
@@ -422,6 +423,40 @@
           assert !(lib.elem 19586 miniSystem.networking.firewall.allowedTCPPorts);
           assert (builtins.head jobs.qbittorrent).targets == [ "${miniSystem.monitoring.targetHost}:17871" ];
           json "mini-storage-tests" devices;
+        music-assistant-tests =
+          let
+            pi = self.nixosConfigurations.Home-Server.config;
+            container = miniSystem.virtualisation.oci-containers.containers.music-assistant;
+            inherit (miniSystem.networking) firewall;
+            lan = firewall.interfaces.end0;
+            host = "music-assistant.${config.meta.domain}";
+          in
+          assert miniSystem.systemd.services ? podman-music-assistant;
+          assert !(pi.systemd.services ? podman-music-assistant);
+          assert pi.systemd.services ? podman-home-assistant;
+          assert container.volumes == [ "/var/lib/music-assistant:/data" ];
+          assert lib.elem "--network=host" container.extraOptions;
+          assert lib.elem 5353 lan.allowedUDPPorts && !(lib.elem 5353 firewall.allowedUDPPorts);
+          assert lib.all
+            (
+              port:
+              lib.elem port lan.allowedTCPPorts
+              && !(lib.elem port firewall.allowedTCPPorts)
+              && !(lib.elem port firewall.interfaces.tailscale0.allowedTCPPorts)
+              && !(lib.elem port pi.networking.firewall.allowedTCPPorts)
+            )
+            [
+              8095
+              8097
+              5000
+              7000
+            ];
+          assert lib.any (range: range.from == 32768 && range.to == 65535) lan.allowedUDPPortRanges;
+          assert miniSystem.reverseProxy.services.music-assistant.upstream == "127.0.0.1:8095";
+          assert lib.hasInfix "reverse_proxy 127.0.0.1:8095"
+            miniSystem.services.caddy.virtualHosts."http://${host}:18081".extraConfig;
+          assert pi.dashboard.services.music-assistant.href == "https://${host}/";
+          test "music-assistant-tests" [ ] "";
         assist-tests =
           let
             inherit (miniSystem.networking) firewall;
