@@ -10,10 +10,11 @@ device, with Pi-hole acting as the tailnet DNS.
 
 ## 0. Hosts and disk
 
-The Pi runs DNS, Caddy, Homepage, Music Assistant and home automation.
+The Pi runs DNS, Caddy, Homepage, Music Assistant, home automation,
+Prometheus, Grafana and Loki.
 The Mini runs Nixflix, the Mullvad namespace, Attic and Soft Serve.
 Run the media, VPN and Git commands below on the Mini. Keep the Pi's
-Tailscale address in `media-proxy.nix` current if it is re-enrolled.
+Tailscale address in `meta.piAddress` current if it is re-enrolled.
 
 The Mini mounts the Toshiba ext4 disk at `/mnt/hdd` by UUID. When replacing
 it, update the UUID and the SMART device in `mac-mini.nix`. Preserve the
@@ -60,6 +61,8 @@ agenix -e <name>.age
 | Secret                          | Content                                                    |
 |---------------------------------|------------------------------------------------------------|
 | `tailscale-auth.age`            | tailscale auth key (`tskey-auth-...`)                      |
+| `home-assistant-llat.age` | Raw Home Assistant long-lived token for Prometheus |
+| `grafana-password.age` | Raw Grafana admin password for `export-grafana-dashboard` on the Pi |
 | `pihole-webpassword.age`        | `FTLCONF_webserver_api_password=YOUR_PASSWORD`             |
 | `qbittorrent-webuipw.age`       | the PBKDF2 hash *only* (see qBittorrent section below)     |
 | `mullvad-wg.age`                | full Mullvad WireGuard config (`[Interface]` + `[Peer]`). **Override `DNS = 10.64.0.1` with `DNS = 1.1.1.1`** — Mullvad's own DNS sinkholes torrent indexers to `127.0.0.1`. See VPN namespace section below. |
@@ -78,6 +81,21 @@ agenix -e <name>.age
 
 After creating any new `.age` file: `git add` it so the flake can see it, then
 `nixos-rebuild switch`.
+
+### Grafana
+
+Grafana starts only when `/var/lib/grafana/secret-key` exists. On a fresh
+Pi with an empty Grafana database, create a private key and start Grafana.
+
+```nu
+sudo -u grafana sh -c 'set -C; umask 077; head -c 32 /dev/urandom | base64 > /var/lib/grafana/secret-key'
+sudo systemctl start grafana
+```
+
+Sign in at [Grafana](https://grafana.home.afresquet.com) as `admin` and
+set the password to the value in `grafana-password.age`. Use the same
+value for `HOMEPAGE_VAR_GRAFANA_PASSWORD` in `homepage-api-keys.age`.
+Back up and restore the key together with the Grafana database.
 
 ## 2. Tailscale tailnet DNS
 

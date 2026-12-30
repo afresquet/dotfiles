@@ -5,7 +5,7 @@
   ...
 }:
 let
-  inherit (config.meta) keys tailnet macMiniAddress;
+  inherit (config.meta) keys piAddress;
   disk = "/dev/disk/by-id/ata-KINGSTON_SA400S37120G_50026B76827886F1";
 in
 {
@@ -54,7 +54,7 @@ in
           networking.hostName = "Dad-Server";
 
           # Dad-Server can't reach the tailnet resolver, so Loki needs a static host entry.
-          networking.hosts.${macMiniAddress} = [ "alvaros-mac-mini.${tailnet}" ];
+          networking.hosts.${piAddress} = [ config.monitoring.serverHost ];
           monitoring.alerts.dad-home-assistant = {
             title = "Dad's Home Assistant is down";
             expr = ''systemd_unit_state{instance="${config.monitoring.targetHost}:${toString config.monitoring.exporters.systemd.port}", name="podman-home-assistant.service", state="active"} == 0'';

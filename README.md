@@ -38,8 +38,8 @@ and `flake.nix` only lists inputs.
   wallpaper, SSH public keys).
 - The Pi and Mini contribute services through
   `reverseProxy.services`, `dashboard.services`, `monitoring.exporters` and
-  `monitoring.dashboards`. The Mini's monitoring reads the Pi's evaluated
-  config (`piConfig`) to build its Prometheus and Grafana provisioning.
+  `monitoring.dashboards`. The Pi provisions Prometheus and Grafana from
+  all three servers' evaluated monitoring options.
 - `pkgs/` are custom packages exposed as `packages.<system>` and through the
   `additions` overlay; `overlays/` holds patches to nixpkgs packages, each of
   which is tied to the version it patches so it gets removed (most throw once
@@ -109,10 +109,9 @@ Attic hostnames over Tailscale to a Caddy listener restricted to the Pi.
 Existing Git SSH, Navidrome and Jellyfin clients can keep the Pi's address.
 For direct LAN streaming use the Mini on ports 4533 and 8096.
 
-The firewall restricts remote access to Prometheus, Loki and Grafana to the
-tailnet. The Pi proxies Prometheus and Grafana over HTTPS.
-Grafana reads its encryption key from `/var/lib/grafana/secret-key`
-and routes alerts to Telegram. Back up the key with the database.
+The Pi runs Prometheus, Loki and [Grafana](modules/hosts/home-server/README.md#grafana).
+Caddy serves Prometheus and Grafana over HTTPS. Alloy sends logs to Loki
+over Tailscale. Grafana routes alerts to Telegram.
 Manage planned downtime with Grafana silences that match the affected
 instance labels.
 

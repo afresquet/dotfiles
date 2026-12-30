@@ -27,7 +27,6 @@ in
             pihole
             caddy
             dashboard
-            monitoring
             dad-web-dns
             media-proxy
             home-assistant-proxy
@@ -36,7 +35,7 @@ in
             music-assistant
             obsidian-livesync
             projector
-            agent-telegram
+            monitoring-server-telegram
           ];
 
           networking.hostName = "Home-Server";
@@ -46,6 +45,23 @@ in
           nix.settings.extra-trusted-public-keys = [
             "alvaros-mac-mini-1:giqVho0+L/l5+xMGZSyys7ntJxXAD+ga/zH/kELChBY="
           ];
+
+          monitoring = {
+            hosts = [
+              "Dad-Server"
+              "Alvaros-Mac-mini"
+            ];
+            serverHost = "127.0.0.1";
+            extraScrapeConfigs = [
+              {
+                job_name = "samsung-tv";
+                metrics_path = "/plugins/prometheus/api/metrics";
+                static_configs = [ { targets = [ "192.168.0.186:8099" ]; } ];
+              }
+            ];
+            dashboards.samsung-tv.json = ../../homelab/monitoring/dashboards/samsung-tv.json;
+          };
+          services.grafana.settings.unified_alerting.enabled = true;
 
           agentTelegram.secretFile = ../../../secrets/agent-telegram-home-server.age;
 
@@ -87,7 +103,10 @@ in
               in
               {
                 inherit (cachedPkgs)
+                  grafana
                   grafana-alloy
+                  grafana-loki
+                  grafanaPlugins
                   prometheus-pihole-exporter
                   ;
               }

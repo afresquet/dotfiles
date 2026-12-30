@@ -8,7 +8,6 @@ in
       lib,
       config,
       pkgs,
-      piConfig,
       ...
     }:
     let
@@ -16,7 +15,11 @@ in
       port = ports.grafana;
       dataDir = "/var/lib/grafana";
 
-      piDashboards = piConfig.monitoring.dashboards;
+      collect =
+        field:
+        lib.foldl' (
+          acc: name: acc // self.nixosConfigurations.${name}.config.monitoring.${field}
+        ) cfg.${field} cfg.hosts;
 
       # Provisioning can't prompt for datasources. Resolve placeholders while
       # preserving explicit UIDs, including those for Loki.
@@ -85,7 +88,7 @@ in
             inherit (d) id json extraFilter;
             inherit name;
           };
-        }) (piDashboards // cfg.dashboards // cfg.extraDashboards)
+        }) (collect "dashboards")
       );
 
       # A firing expression can return zero. Normalize every returned series to
@@ -99,54 +102,47 @@ in
               name = "home-server";
               folder = "Home Server";
               interval = "1m";
-              rules =
-                lib.mapAttrsToList
-                  (uid: a: {
-                    inherit uid;
-                    inherit (a) title for;
-                    condition = "B";
-                    data = [
-                      {
-                        refId = "A";
-                        relativeTimeRange = {
-                          from = 600;
-                          to = 0;
-                        };
-                        datasourceUid = "prometheus";
-                        model = {
-                          refId = "A";
-                          expr = "(${a.expr}) * 0 + 1";
-                          instant = true;
-                        };
-                      }
-                      {
-                        refId = "B";
-                        datasourceUid = "__expr__";
-                        model = {
-                          refId = "B";
-                          type = "threshold";
-                          expression = "A";
-                          conditions = [
-                            {
-                              evaluator.type = "gt";
-                              evaluator.params = [ 0 ];
-                            }
-                          ];
-                        };
-                      }
-                    ];
-                    noDataState = "OK";
-                    execErrState = "Error";
-                    annotations = {
-                      summary = a.title;
-                      inherit (a) description;
+              rules = lib.mapAttrsToList (uid: a: {
+                inherit uid;
+                inherit (a) title for;
+                condition = "B";
+                data = [
+                  {
+                    refId = "A";
+                    relativeTimeRange = {
+                      from = 600;
+                      to = 0;
                     };
-                  })
-                  (
-                    lib.foldl' (
-                      alerts: name: alerts // self.nixosConfigurations.${name}.config.monitoring.alerts
-                    ) piConfig.monitoring.alerts cfg.hosts
-                  );
+                    datasourceUid = "prometheus";
+                    model = {
+                      refId = "A";
+                      expr = "(${a.expr}) * 0 + 1";
+                      instant = true;
+                    };
+                  }
+                  {
+                    refId = "B";
+                    datasourceUid = "__expr__";
+                    model = {
+                      refId = "B";
+                      type = "threshold";
+                      expression = "A";
+                      conditions = [
+                        {
+                          evaluator.type = "gt";
+                          evaluator.params = [ 0 ];
+                        }
+                      ];
+                    };
+                  }
+                ];
+                noDataState = "OK";
+                execErrState = "Error";
+                annotations = {
+                  summary = a.title;
+                  inherit (a) description;
+                };
+              }) (collect "alerts");
             }
           ];
         }
@@ -201,29 +197,6 @@ in
     in
     {
       options.monitoring = {
-        extraDashboards = lib.mkOption {
-          type = lib.types.attrsOf (
-            lib.types.submodule {
-              options = {
-                json = lib.mkOption {
-                  type = lib.types.nullOr lib.types.path;
-                  default = null;
-                };
-                id = lib.mkOption {
-                  type = lib.types.nullOr lib.types.int;
-                  default = null;
-                };
-                extraFilter = lib.mkOption {
-                  type = lib.types.str;
-                  default = ".";
-                };
-              };
-            }
-          );
-          default = { };
-          description = "Additional Grafana dashboards for non-Pi targets provisioned by this host.";
-        };
-
         grafanaAlerting = lib.mkOption {
           type = lib.types.attrsOf lib.types.path;
           default = { };
@@ -264,10 +237,10 @@ in
               provisioning = grafanaProvisioning;
             };
             server = {
-              http_addr = cfg.bindAddress;
+              http_addr = "127.0.0.1";
               http_port = port;
-              domain = piConfig.reverseProxy.services.grafana.host;
-              root_url = "https://${piConfig.reverseProxy.services.grafana.host}/";
+              domain = config.reverseProxy.services.grafana.host;
+              root_url = "https://${config.reverseProxy.services.grafana.host}/";
             };
             users.allow_sign_up = false;
             analytics = {

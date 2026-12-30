@@ -18,13 +18,13 @@ in
     piAddress = mkOption {
       type = types.str;
       default = "100.85.40.30";
-      description = "Home Server Tailscale IPv4 address for source restrictions on the Mini.";
+      description = "Pi Tailscale IPv4 address for the Mini’s source restrictions and Dad’s hosts file.";
     };
 
     macMiniAddress = mkOption {
       type = types.str;
       default = "100.112.167.16";
-      description = "Mac mini Tailscale IPv4 address for hosts without MagicDNS.";
+      description = "Mac mini Tailscale IPv4 address for service bindings and proxy upstreams.";
     };
 
     domain = mkOption {
@@ -100,7 +100,7 @@ in
     ports = mkOption {
       type = types.attrsOf types.port;
       default = {
-        grafana = 3000;
+        grafana = 3001; # Homepage uses 3000.
         prometheus = 9090;
         loki = 3100;
       };

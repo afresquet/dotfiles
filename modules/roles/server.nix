@@ -14,6 +14,6 @@ in
         tailscale-client
       ];
 
-      monitoring.serverHost = lib.mkDefault "alvaros-mac-mini.${meta.tailnet}";
+      monitoring.serverHost = lib.mkDefault "home-server.${meta.tailnet}";
     };
 }

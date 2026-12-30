@@ -77,8 +77,8 @@ shellcheck, shfmt, actionlint) and evaluate every configuration, NixOS
 and home-manager alike, through one `eval-<kind>-<name>` check per
 configuration (`modules/flake/checks.nix`), so a change is checked against
 every machine it can reach: `homeManager.base` is shared by all four local home
-configs including the headless Pi, and the Mac mini's system config evaluates
-the Pi's whole NixOS config through `piConfig`. They don't build them. Shell
+configs including the headless Pi, and the Pi's monitoring config reads
+the Mini's and Dad's exporter, dashboard and alert declarations. They don't build them. Shell
 scripts written in Nix use `writeShellApplication`, whose build runs
 shellcheck; build one that you change
 (`nix build --no-link <its drvPath>^out`). Inspect a single option or a
@@ -296,17 +296,17 @@ unstable).
   it in the file's `let` (`inherit (config) meta;`), because a module's own
   `config` argument shadows it. Today: `meta.user` (login and display name),
   `meta.tailnet` (MagicDNS suffix),
-  `meta.macMiniAddress` (for Dad-Server without MagicDNS),
+  `meta.piAddress` (for Dad-Server without MagicDNS), `meta.macMiniAddress`,
   `meta.repo` (the GitHub flake nh and auto-upgrade use), `meta.agent` (the
   default coding agent of the Telegram session and the GitHub agent), `meta.keyboard`
-  (XKB settings SDDM and Hyprland use), `meta.font`, `meta.ports` (the Mac mini's monitoring daemons), `meta.wallpaper`,
+  (XKB settings SDDM and Hyprland use), `meta.font`, `meta.ports` (the Pi's monitoring daemons), `meta.wallpaper`,
   `meta.keys`.
 - **Between aspects of one configuration**: the aspect that owns a value
   publishes it as a `readOnly` option, and the reader imports that aspect
   (`vpn.namespace` and `vpn.address`, `slskd.downloadsDir`, `navidrome.port`).
   A value only its own file uses is a `let` binding, not an option.
-- **Between configurations**: through `self`. The Mac mini's monitoring
-  reads `self.nixosConfigurations.Home-Server.config` as `piConfig`; NixOS
+- **Between configurations**: through `self`. The Pi reads monitoring options
+  from `self.nixosConfigurations.${name}.config` for each host in `monitoring.hosts`. NixOS
   hosts' home configs read their system's `allowedUnfree`.
 
 ### Pi services talk to each other through options
@@ -329,10 +329,8 @@ monitoring aspect itself: that one runs the node exporter, Alloy
 and the firewall holes, and imports caddy and dashboard. A service's metrics
 are part of the service: it always runs its exporter and declares its
 `monitoring.exporters` / `monitoring.dashboards` entries, unconditionally,
-like its vhost; the `monitoring` aspect (on the Pi) and the Mac
-mini consume them. The Mac mini builds its Prometheus and Grafana
-provisioning from the Pi's evaluated options, so a new exporter or dashboard
-is a one-file change on the Pi side. A dashboard is either a `json` path (a
+like its vhost; the Pi builds its Prometheus and Grafana
+provisioning from all monitored hosts' evaluated options. A dashboard is either a `json` path (a
 file under `monitoring/dashboards/`, or one in the exporter package's `src`
 so it matches the version that runs) or a grafana.com `id`; a new `id` needs
 `nix run .#update-pins` (ask the user) to pin its revision.
@@ -348,9 +346,9 @@ Containers import `self.modules.nixos.podman`, which runs them under podman
 and auto-updates every one from its registry tag, so images must be fully
 qualified (`docker.io/...`).
 
-The Pi imports `nixos.monitoring` and the Mini imports
-`nixos.monitoring-server-telegram` from `modules/homelab/monitoring/`.
-The server aspect uses `piConfig` and provides Prometheus, Grafana and
+The Pi imports `nixos.monitoring-server-telegram` from
+`modules/homelab/monitoring/`. This brings in `monitoring` and
+`monitoring-server` for the proxies, Prometheus, Grafana and
 Loki. All servers share `monitoring-agent` (via `nixos.server`) for exporters,
 log shipping and alerts. `options.nix` declares the shared monitoring
 options. Service dashboards live under `dashboards/`.

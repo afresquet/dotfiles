@@ -8,14 +8,9 @@
           type = lib.types.attrsOf (
             lib.types.submodule {
               options = {
-                address = lib.mkOption {
-                  type = lib.types.nullOr lib.types.str;
-                  default = null;
-                  description = "Override the host address for an exporter in a local network namespace.";
-                };
                 port = lib.mkOption {
                   type = lib.types.port;
-                  description = "Port the exporter listens on (bound to all interfaces).";
+                  description = "TCP port Prometheus scrapes on the host.";
                 };
                 metricsPath = lib.mkOption {
                   type = lib.types.str;
@@ -31,11 +26,8 @@
                   type = lib.types.nullOr lib.types.str;
                   default = null;
                   description = ''
-                    Path on the SCRAPING host (the Mac) containing a raw bearer
-                    token for `Authorization: Bearer …`. Use this when the
-                    exporter requires auth (e.g. Home Assistant's
-                    `/api/prometheus`). The Pi declares the expected path; the
-                    Mac's agenix is responsible for decrypting the secret to it.
+                    Path to the raw bearer token on the Pi for authenticated
+                    scrapes such as Home Assistant's `/api/prometheus`.
                   '';
                 };
               };
@@ -43,9 +35,8 @@
           );
           default = { };
           description = ''
-            Prometheus exporters this host runs. Each entry becomes a scrape job
-            on the upstream Prometheus instance and an opened firewall port on
-            `monitoring.interface`. Service modules contribute their own.
+            Prometheus exporters this host runs. The Pi builds scrape jobs from
+            these entries. The monitoring agent opens their ports on tailscale0.
           '';
         };
 

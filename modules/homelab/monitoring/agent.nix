@@ -34,9 +34,7 @@ in
         type = lib.types.str;
         example = "100.64.0.5";
         description = ''
-          Tailnet host (IP or MagicDNS name) running Prometheus + Grafana + Loki.
-          Alloy ships logs to its Loki, and the Pi's Caddy proxies
-          grafana.<domain> and prometheus.<domain> to it.
+          Address Alloy uses to push logs to Loki on the Pi.
         '';
       };
 
@@ -82,7 +80,7 @@ in
 
         # Alloy reads every .alloy file in /etc/alloy as one configuration, so
         # other aspects add their sources next to this one and forward to
-        # loki.write.mac.
+        # loki.write.server.
         environment.etc."alloy/config.alloy".text = ''
           loki.relabel "journal" {
             forward_to = []
@@ -99,7 +97,7 @@ in
           }
 
           loki.process "journal" {
-            forward_to = [loki.write.mac.receiver]
+            forward_to = [loki.write.server.receiver]
 
             stage.drop {
               expression          = "SQLite error.*SHOW server_version"
@@ -122,7 +120,7 @@ in
             forward_to = [loki.process.journal.receiver]
           }
 
-          loki.write "mac" {
+          loki.write "server" {
             endpoint {
               url = "http://${cfg.serverHost}:${toString ports.loki}/loki/api/v1/push"
             }
@@ -132,7 +130,7 @@ in
         monitoring.exporters = lib.mapAttrs (_: port: { inherit port; }) exporterPorts;
 
         networking.firewall.interfaces.tailscale0.allowedTCPPorts = map (e: e.port) (
-          lib.filter (e: e.address == null) (lib.attrValues cfg.exporters)
+          lib.attrValues cfg.exporters
         );
 
         systemd.settings.Manager = {

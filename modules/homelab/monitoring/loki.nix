@@ -5,12 +5,10 @@ in
 {
   flake.modules.nixos.monitoring-server =
     {
-      config,
       pkgs,
       ...
     }:
     let
-      cfg = config.monitoring;
       port = ports.loki;
       dataDir = "/var/lib/loki";
       retention = "720h";
@@ -19,7 +17,7 @@ in
         builtins.toJSON {
           auth_enabled = false;
           server = {
-            http_listen_address = cfg.bindAddress;
+            http_listen_address = "0.0.0.0";
             http_listen_port = port;
             # gRPC listener stays localhost — only Loki's internal components use
             # it on a single-binary deploy.

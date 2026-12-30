@@ -1,7 +1,20 @@
-{ inputs, self, ... }:
+{
+  inputs,
+  self,
+  config,
+  ...
+}:
+let
+  inherit (config.meta) piAddress macMiniAddress;
+in
 {
   flake.modules.nixos.vpn =
-    { lib, config, ... }:
+    {
+      lib,
+      config,
+      pkgs,
+      ...
+    }:
     let
       cfg = config.vpn;
       exporterPort = 9586;
@@ -79,9 +92,17 @@
           vpnNamespace = cfg.namespace;
         };
 
-        monitoring.exporters.wireguard = {
-          inherit (cfg) address;
-          port = exporterPort;
+        # Only the Mini can reach the namespace bridge. Allow the Pi to scrape this exporter.
+        monitoring.exporters.wireguard.port = 19586;
+        systemd.services.wireguard-metrics-forward = {
+          wantedBy = [ "multi-user.target" ];
+          after = [ "tailscaled.service" ];
+          serviceConfig = {
+            ExecStart = "${lib.getExe pkgs.socat} TCP4-LISTEN:${toString config.monitoring.exporters.wireguard.port},bind=${macMiniAddress},range=${piAddress}/32,reuseaddr,fork TCP4:${cfg.address}:${toString exporterPort}";
+            DynamicUser = true;
+            Restart = "on-failure";
+            RestartSec = "15s";
+          };
         };
 
         monitoring.dashboards.wireguard.json = wireguardDashboardJson;

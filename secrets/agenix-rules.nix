@@ -6,35 +6,28 @@ let
     keys.alvarosMacMiniHost
   ];
 
-  allHostKeys = with keys; [
-    alvaroDesktopHost
-    alvaroLaptopHost
-    alvarosMacMiniHost
-    homeServerHost
+  monitoringRecipients = [
+    keys.afresquet
+    keys.homeServerHost
   ];
 in
 {
-  "tailscale-auth.age".publicKeys = [ keys.afresquet ] ++ allHostKeys;
+  "tailscale-auth.age".publicKeys = [
+    keys.afresquet
+    keys.alvaroDesktopHost
+    keys.alvaroLaptopHost
+    keys.homeServerHost
+  ];
   # Dad-Server's own auth key, created with tag:dad so the node is tagged
   # (the tailnet policy keeps it away from the rest of the machines).
   "tailscale-auth-dad.age".publicKeys = [
     keys.afresquet
     keys.dadServerHost
   ];
-  # HA long-lived access token: read on the Mac (where Prometheus runs).
-  "home-assistant-llat.age".publicKeys = [
-    keys.afresquet
-    keys.alvarosMacMini
-    keys.alvarosMacMiniHost
-  ];
-  # Grafana admin password: used by `export-grafana-dashboard` (Mac), where
-  # Grafana itself runs. Raw single-line file, decrypted to
-  # /run/agenix/grafana-password.
-  "grafana-password.age".publicKeys = [
-    keys.afresquet
-    keys.alvarosMacMini
-    keys.alvarosMacMiniHost
-  ];
+  # HA long-lived access token: read by Prometheus on the Pi.
+  "home-assistant-llat.age".publicKeys = monitoringRecipients;
+  # export-grafana-dashboard expects the raw password without a variable name.
+  "grafana-password.age".publicKeys = monitoringRecipients;
   "furbo-bridge.age".publicKeys = [
     keys.afresquet
     keys.homeServer

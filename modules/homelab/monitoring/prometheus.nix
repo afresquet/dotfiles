@@ -8,7 +8,6 @@ in
       lib,
       config,
       pkgs,
-      piConfig,
       ...
     }:
     let
@@ -16,12 +15,10 @@ in
       port = ports.prometheus;
       retention = "90d";
       scrapeInterval = "15s";
-      inherit (piConfig.monitoring) targetHost;
-
-      piExporters = piConfig.monitoring.exporters;
+      inherit (cfg) targetHost;
 
       # Blackbox takes the target as a query parameter and needs its own scrape job.
-      blackboxPort = piExporters.blackbox.port;
+      blackboxPort = cfg.exporters.blackbox.port;
 
       # Share jobs across hosts so dashboards can filter by instance. Bearer
       # tokens belong to individual services on the Pi.
@@ -37,7 +34,7 @@ in
               // {
                 ${name} = (acc.${name} or exp) // {
                   targets = (acc.${name}.targets or [ ]) ++ [
-                    "${if exp.address == null then address else exp.address}:${toString exp.port}"
+                    "${address}:${toString exp.port}"
                   ];
                 };
               }
@@ -48,7 +45,7 @@ in
             [
               {
                 address = targetHost;
-                exporters = lib.filterAttrs (n: _: n != "blackbox") piExporters;
+                exporters = lib.filterAttrs (n: _: n != "blackbox") cfg.exporters;
               }
             ]
             ++ map (c: {
@@ -59,7 +56,7 @@ in
 
       hostsToProbe = lib.concatMap (
         svc: lib.optional (svc.probePath != null) "https://${svc.host}${svc.probePath}"
-      ) (lib.attrValues piConfig.reverseProxy.services);
+      ) (lib.attrValues config.reverseProxy.services);
 
     in
     {
@@ -70,7 +67,7 @@ in
         default = {
           global = {
             scrape_interval = scrapeInterval;
-            external_labels.monitor = "mac-mini";
+            external_labels.monitor = config.networking.hostName;
           };
 
           scrape_configs = [
@@ -152,14 +149,14 @@ in
         services.prometheus = {
           enable = true;
           inherit port;
-          listenAddress = cfg.bindAddress;
+          listenAddress = "127.0.0.1";
           configText = builtins.toJSON cfg.scrapeConfig;
           # The HA bearer token is supplied by agenix only at runtime.
           checkConfig = "syntax-only";
           stateDir = "prometheus";
           retentionTime = retention;
           extraFlags = [ "--storage.tsdb.retention.size=22GB" ];
-          webExternalUrl = "https://${piConfig.reverseProxy.services.prometheus.host}/";
+          webExternalUrl = "https://${config.reverseProxy.services.prometheus.host}/";
         };
         systemd.services.prometheus.serviceConfig.ExecStartPre =
           let

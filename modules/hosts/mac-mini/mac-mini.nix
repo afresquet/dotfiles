@@ -22,7 +22,7 @@ in
   flake.modules.nixos.mac-mini = { lib, config, ... }: {
     imports = with self.modules.nixos; [
       fhs-cache
-      monitoring-server-telegram
+      agent-telegram
       media-backend
       git-server
       bazarr-whisper
@@ -119,22 +119,6 @@ in
       MemorySwapMax = "4G";
     };
     agentTelegram.secretFile = ../../../secrets/agent-telegram-mac-mini.age;
-    monitoring = {
-      hosts = [
-        "Dad-Server"
-        "Alvaros-Mac-mini"
-      ];
-      serverHost = "127.0.0.1";
-      extraScrapeConfigs = [
-        {
-          job_name = "samsung-tv";
-          metrics_path = "/plugins/prometheus/api/metrics";
-          static_configs = [ { targets = [ "192.168.0.186:8099" ]; } ];
-        }
-      ];
-      extraDashboards.samsung-tv.json = ../../homelab/monitoring/dashboards/samsung-tv.json;
-    };
-    services.grafana.settings.unified_alerting.enabled = true;
 
     aurora = {
       desktop = "minimal";

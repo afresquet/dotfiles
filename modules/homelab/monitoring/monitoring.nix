@@ -60,57 +60,37 @@ in
     };
 
   flake.modules.nixos.monitoring-server =
-    {
-      lib,
-      config,
-      ...
-    }:
+    { lib, config, ... }:
     {
       imports = [
         inputs.agenix.nixosModules.default
         self.modules.nixos.primary-user
+        self.modules.nixos.monitoring
       ];
 
-      options.monitoring = {
-        bindAddress = lib.mkOption {
-          type = lib.types.str;
-          default = "0.0.0.0";
-          readOnly = true;
-          description = ''
-            Address Prometheus / Grafana / Loki bind to. Firewall restricts access to the tailnet so Caddy on the Pi can reverse-proxy them and log
-            shippers can reach Loki.
-          '';
-        };
-
-        datasources = lib.mkOption {
-          type = lib.types.attrsOf lib.types.path;
-          default = { };
-          internal = true;
-          description = ''
-            Grafana datasource provisioning files contributed by the daemon files,
-            keyed by base filename (the resulting path is `datasources/<key>.yaml`).
-          '';
-        };
+      options.monitoring.datasources = lib.mkOption {
+        type = lib.types.attrsOf lib.types.path;
+        default = { };
+        internal = true;
+        description = ''
+          Grafana datasource provisioning files contributed by the daemon files,
+          keyed by base filename (the resulting path is `datasources/<key>.yaml`).
+        '';
       };
 
       config = {
-        _module.args.piConfig = self.nixosConfigurations.Home-Server.config;
-
-        age.secrets.home-assistant-llat = {
-          file = ../../../secrets/home-assistant-llat.age;
-          owner = "prometheus";
+        age.secrets = {
+          home-assistant-llat = {
+            file = ../../../secrets/home-assistant-llat.age;
+            owner = "prometheus";
+          };
+          grafana-password = {
+            file = ../../../secrets/grafana-password.age;
+            owner = config.system.primaryUser;
+          };
         };
 
-        age.secrets.grafana-password = {
-          file = ../../../secrets/grafana-password.age;
-          owner = config.system.primaryUser;
-        };
-
-        networking.firewall.interfaces.tailscale0.allowedTCPPorts = [
-          ports.grafana
-          ports.prometheus
-          ports.loki
-        ];
+        networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ ports.loki ];
       };
     };
 }

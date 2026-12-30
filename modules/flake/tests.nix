@@ -22,7 +22,8 @@
             touch "$out"
           '';
       miniSystem = self.nixosConfigurations.Alvaros-Mac-mini.config;
-      inherit (miniSystem) monitoring agents;
+      inherit (miniSystem) agents;
+      inherit (self.nixosConfigurations.Home-Server.config) monitoring;
       miniHome = self.homeConfigurations."afresquet@Alvaros-Mac-mini".config;
       telegramAgents = miniHome.agents;
       alerts = lib.concatMap (
@@ -388,8 +389,13 @@
             ];
           assert !(lib.elem 18081 miniSystem.networking.firewall.allowedTCPPorts);
           assert lib.elem 18081 miniSystem.networking.firewall.interfaces.tailscale0.allowedTCPPorts;
-          assert (builtins.head jobs.wireguard).targets == [ "${miniSystem.vpn.address}:9586" ];
-          assert (builtins.head jobs.qbittorrent).targets == [ "${monitoring.targetHost}:17871" ];
+          assert (builtins.head jobs.wireguard).targets == [ "${miniSystem.monitoring.targetHost}:19586" ];
+          assert lib.hasSuffix
+            "TCP4-LISTEN:19586,bind=${config.meta.macMiniAddress},range=${config.meta.piAddress}/32,reuseaddr,fork TCP4:${miniSystem.vpn.address}:9586"
+            services.wireguard-metrics-forward.serviceConfig.ExecStart;
+          assert lib.elem 19586 miniSystem.networking.firewall.interfaces.tailscale0.allowedTCPPorts;
+          assert !(lib.elem 19586 miniSystem.networking.firewall.allowedTCPPorts);
+          assert (builtins.head jobs.qbittorrent).targets == [ "${miniSystem.monitoring.targetHost}:17871" ];
           json "mini-storage-tests" devices;
         assist-tests =
           let
@@ -444,10 +450,6 @@
             system = miniSystem;
             inherit (system.nixflix.jellyfin) encoding;
             inherit (system.nixflix.jellyfin.system) trickplayOptions;
-            quiet =
-              (self.nixosConfigurations.Alvaros-Mac-mini.extendModules {
-                modules = [ { services.grafana.settings.unified_alerting.enabled = lib.mkForce false; } ];
-              }).config;
             home = miniHome;
             inherit (system.networking) firewall;
             inherit (home.systemd.user) services timers;
@@ -477,50 +479,18 @@
           assert
             system.nixflix.jellyfin.package.drvPath
             != self.nixosConfigurations.Alvaros-Mac-mini.pkgs.jellyfin.drvPath;
-          assert lib.all
-            (
-              port:
-              lib.elem port firewall.interfaces.tailscale0.allowedTCPPorts
-              && !(lib.elem port firewall.allowedTCPPorts)
-            )
-            [
-              ports.prometheus
-              ports.loki
-              ports.grafana
-            ];
-          assert lib.all (name: lib.elem "multi-user.target" system.systemd.services.${name}.wantedBy) [
+          assert lib.all (
+            port:
+            !(lib.elem port firewall.interfaces.tailscale0.allowedTCPPorts)
+            && !(lib.elem port firewall.allowedTCPPorts)
+          ) (lib.attrValues ports);
+          assert lib.all (name: !(builtins.hasAttr name system.systemd.services)) [
             "prometheus"
             "loki"
             "grafana"
           ];
-          assert system.services.grafana.settings.server.http_addr == "0.0.0.0";
-          assert system.services.grafana.settings.unified_alerting.enabled;
-          assert
-            system.systemd.services.grafana.serviceConfig.EnvironmentFile == [
-              system.age.secrets.grafana-telegram.path
-            ];
-          assert system.age.secrets.grafana-telegram.owner == "grafana";
-          assert system.monitoring.grafanaAlerting ? telegram;
-          assert quiet.systemd.services.grafana.serviceConfig.EnvironmentFile == [ ];
-          assert
-            quiet.services.grafana.settings.paths.provisioning
-            != system.services.grafana.settings.paths.provisioning;
-          assert system.services.grafana.settings.plugins.preinstall_disabled;
-          assert
-            map (plugin: plugin.pname) system.services.grafana.declarativePlugins == [
-              "prometheus"
-              "loki"
-            ];
-          assert system.services.prometheus.stateDir == "prometheus";
-          assert system.services.prometheus.checkConfig == "syntax-only";
-          assert lib.hasInfix "promtool check config "
-            system.systemd.services.prometheus.serviceConfig.ExecStartPre;
-          assert !(system.systemd.services.prometheus.unitConfig ? ConditionPathIsDirectory);
-          assert system.services.loki.dataDir == "/var/lib/loki";
-          assert !(system.systemd.services.loki.unitConfig ? ConditionPathIsDirectory);
-          assert system.services.grafana.settings.paths.data == "/var/lib/grafana/data";
-          assert
-            system.systemd.services.grafana.unitConfig.ConditionFileNotEmpty == "/var/lib/grafana/secret-key";
+          assert !(system.age.secrets ? home-assistant-llat);
+          assert !(system.age.secrets ? grafana-password);
           assert
             services.livesync.Unit.ConditionPathIsDirectory == [
               "${home.home.homeDirectory}/Obsidian/Alvaro/.obsidian"
@@ -616,6 +586,7 @@
             rules = import ../../secrets/agenix-rules.nix;
             secretFiles = host: lib.mapAttrsToList (_: secret: baseNameOf secret.file) host.age.secrets;
             piFiles = secretFiles pi;
+            piOnly = lib.subtractLists (secretFiles mini) piFiles;
             miniOnly = lib.subtractLists piFiles (secretFiles mini);
             caches = settings: (settings.substituters or [ ]) ++ (settings.extra-substituters or [ ]);
             trusted =
@@ -625,6 +596,16 @@
           in
           assert mini.nixpkgs.hostPlatform.system == "aarch64-linux";
           assert lib.all (file: lib.elem config.meta.keys.homeServerHost rules.${file}.publicKeys) piFiles;
+          assert lib.all (
+            file:
+            let
+              inherit (rules.${file}) publicKeys;
+              inherit (config.meta) keys;
+            in
+            lib.elem keys.afresquet publicKeys
+            && !(lib.elem keys.alvarosMacMini publicKeys)
+            && !(lib.elem keys.alvarosMacMiniHost publicKeys)
+          ) piOnly;
           assert lib.all (
             file:
             let
@@ -667,9 +648,9 @@
               pi
               dad
             ];
-          assert pi.monitoring.serverHost == "alvaros-mac-mini.${config.meta.tailnet}";
-          assert dad.monitoring.serverHost == "alvaros-mac-mini.${config.meta.tailnet}";
-          assert mini.monitoring.serverHost == "127.0.0.1";
+          assert pi.monitoring.serverHost == "127.0.0.1";
+          assert dad.monitoring.serverHost == pi.monitoring.targetHost;
+          assert mini.monitoring.serverHost == pi.monitoring.targetHost;
           assert mini.aurora.desktop == "minimal" && !mini.aurora.firstboot.passwordHooks;
           assert mini.fileSystems."/".fsType == "btrfs";
           assert mini.fileSystems."/boot/efi".fsType == "vfat";
@@ -712,7 +693,7 @@
           assert home.autoUpgrade.configuration == "afresquet@Alvaros-Mac-mini";
           assert home.systemd.user.services.home-manager-auto-upgrade.Service ? ExecCondition;
           assert home.systemd.user.timers.home-manager-auto-upgrade.Timer.Persistent;
-          assert lib.elem dad.monitoring.serverHost dad.networking.hosts."100.112.167.16";
+          assert lib.elem dad.monitoring.serverHost dad.networking.hosts.${config.meta.piAddress};
           test "mac-mini-tests" [ ] "";
         livesync-tests =
           let
@@ -907,19 +888,86 @@
             && lib.elem "pipewire-pulse.service" unit.After
           ) desktopHomes;
           test "swayosd-tests" [ ] "";
-        monitoring-tests = test "monitoring-tests" [ pkgs.prometheus.cli ] ''
-          promtool check config --syntax-only ${json "prometheus.yml" monitoring.scrapeConfig}
-          promtool check rules ${
-            json "alerts.yml" {
-              groups = [
-                {
-                  name = "homelab";
-                  rules = alerts;
-                }
-              ];
+        monitoring-tests =
+          let
+            system = self.nixosConfigurations.Home-Server.config;
+            inherit (system.networking) firewall;
+            inherit (config.meta) ports;
+            quiet =
+              (self.nixosConfigurations.Home-Server.extendModules {
+                modules = [ { services.grafana.settings.unified_alerting.enabled = lib.mkForce false; } ];
+              }).config;
+          in
+          assert lib.elem ports.loki firewall.interfaces.tailscale0.allowedTCPPorts;
+          assert lib.all (port: !(lib.elem port firewall.allowedTCPPorts)) (lib.attrValues ports);
+          assert lib.all (port: !(lib.elem port firewall.interfaces.tailscale0.allowedTCPPorts)) [
+            ports.grafana
+            ports.prometheus
+          ];
+          assert system.services.prometheus.listenAddress == "127.0.0.1";
+          assert
+            system.services.grafana.settings.server.http_port != system.services.homepage-dashboard.listenPort;
+          assert system.age.secrets.home-assistant-llat.owner == "prometheus";
+          assert system.age.secrets.grafana-password.owner == system.system.primaryUser;
+          assert system.age.secrets.grafana-telegram.file == system.agentTelegram.secretFile;
+          assert
+            monitoring.hosts == [
+              "Dad-Server"
+              "Alvaros-Mac-mini"
+            ];
+          assert monitoring.dashboards ? samsung-tv;
+          assert lib.all
+            (name: system.reverseProxy.services.${name}.upstream == "127.0.0.1:${toString ports.${name}}")
+            [
+              "grafana"
+              "prometheus"
+            ];
+          assert lib.all (name: lib.elem "multi-user.target" system.systemd.services.${name}.wantedBy) [
+            "prometheus"
+            "loki"
+            "grafana"
+          ];
+          assert system.services.grafana.settings.server.http_addr == "127.0.0.1";
+          assert system.services.grafana.settings.unified_alerting.enabled;
+          assert
+            system.systemd.services.grafana.serviceConfig.EnvironmentFile == [
+              system.age.secrets.grafana-telegram.path
+            ];
+          assert system.age.secrets.grafana-telegram.owner == "grafana";
+          assert system.monitoring.grafanaAlerting ? telegram;
+          assert quiet.systemd.services.grafana.serviceConfig.EnvironmentFile == [ ];
+          assert
+            quiet.services.grafana.settings.paths.provisioning
+            != system.services.grafana.settings.paths.provisioning;
+          assert system.services.grafana.settings.plugins.preinstall_disabled;
+          assert
+            map (plugin: plugin.pname) system.services.grafana.declarativePlugins == [
+              "prometheus"
+              "loki"
+            ];
+          assert system.services.prometheus.stateDir == "prometheus";
+          assert system.services.prometheus.checkConfig == "syntax-only";
+          assert lib.hasInfix "promtool check config "
+            system.systemd.services.prometheus.serviceConfig.ExecStartPre;
+          assert !(system.systemd.services.prometheus.unitConfig ? ConditionPathIsDirectory);
+          assert system.services.loki.dataDir == "/var/lib/loki";
+          assert !(system.systemd.services.loki.unitConfig ? ConditionPathIsDirectory);
+          assert system.services.grafana.settings.paths.data == "/var/lib/grafana/data";
+          assert
+            system.systemd.services.grafana.unitConfig.ConditionFileNotEmpty == "/var/lib/grafana/secret-key";
+          test "monitoring-tests" [ pkgs.prometheus.cli ] ''
+            promtool check config --syntax-only ${json "prometheus.yml" monitoring.scrapeConfig}
+            promtool check rules ${
+              json "alerts.yml" {
+                groups = [
+                  {
+                    name = "homelab";
+                    rules = alerts;
+                  }
+                ];
+              }
             }
-          }
-        '';
+          '';
       };
     };
 }

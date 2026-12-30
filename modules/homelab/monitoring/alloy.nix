@@ -16,7 +16,7 @@
 
         loki.source.file "caddy" {
           targets    = local.file_match.caddy.targets
-          forward_to = [loki.write.mac.receiver]
+          forward_to = [loki.write.server.receiver]
         }
       '';
 
