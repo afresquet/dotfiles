@@ -69,10 +69,18 @@ in
   };
 
   flake.modules.nixos.dashboard =
-    { lib, config, ... }:
+    {
+      lib,
+      config,
+      pkgs,
+      ...
+    }:
     let
       cfg = config.dashboard;
       port = 3000;
+      statsPort = 61208;
+      mini = self.nixosConfigurations.Alvaros-Mac-mini.config.monitoring;
+      instance = "${mini.targetHost}:${toString mini.exporters.node.port}";
 
       servicesByGroup = lib.groupBy (svc: svc.group) (lib.attrValues cfg.services);
 
@@ -108,6 +116,15 @@ in
         # no persistent service user to chown to. Default root:root 0400 works
         # because systemd reads EnvironmentFile= as root before switching uid.
 
+        systemd.services.homepage-mini-stats = {
+          wantedBy = [ "multi-user.target" ];
+          serviceConfig = {
+            ExecStart = "${lib.getExe pkgs.python3} ${./mini-stats.py} ${toString statsPort} https://${config.reverseProxy.services.prometheus.host} ${instance}";
+            DynamicUser = true;
+            Restart = "on-failure";
+          };
+        };
+
         services.homepage-dashboard = {
           enable = true;
           listenPort = port;
@@ -116,6 +133,8 @@ in
           allowedHosts = lib.concatStringsSep "," (
             config.reverseProxy.services.dashboard.aliases ++ [ config.reverseProxy.services.dashboard.host ]
           );
+
+          customCSS = builtins.readFile ./dashboard.css;
 
           settings = {
             title = "Home Server";
@@ -178,6 +197,7 @@ in
           widgets = [
             {
               resources = {
+                label = "Raspberry Pi";
                 cpu = true;
                 memory = true;
                 disk = [
@@ -186,9 +206,17 @@ in
               };
             }
             {
-              search = {
-                provider = "brave";
-                target = "_blank";
+              glances = {
+                label = "Mac mini";
+                href = "https://${config.reverseProxy.services.grafana.host}/";
+                url = "http://127.0.0.1:${toString statsPort}";
+                version = 4;
+                cpu = true;
+                mem = true;
+                disk = [
+                  "/"
+                  "/mnt/hdd"
+                ];
               };
             }
             {

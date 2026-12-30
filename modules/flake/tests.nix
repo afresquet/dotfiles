@@ -888,6 +888,68 @@
             && lib.elem "pipewire-pulse.service" unit.After
           ) desktopHomes;
           test "swayosd-tests" [ ] "";
+        dashboard-tests =
+          let
+            pi = self.nixosConfigurations.Home-Server.config;
+            inherit (pi.services.homepage-dashboard) widgets settings customCSS;
+            mini = (lib.elemAt widgets 1).glances;
+            command = pi.systemd.services.homepage-mini-stats.serviceConfig.ExecStart;
+          in
+          assert
+            map lib.attrNames widgets == [
+              [ "resources" ]
+              [ "glances" ]
+              [ "datetime" ]
+            ];
+          assert settings.headerStyle == "boxed";
+          assert lib.hasInfix "grid-template-columns: 1fr;" customCSS;
+          assert (lib.head widgets).resources.label == "Raspberry Pi";
+          assert lib.all (name: lib.hasInfix ''content: "${name} "'' customCSS) [
+            "RAM"
+            "Root"
+            "HDD"
+          ];
+          assert mini.label == "Mac mini" && mini.cpu && mini.mem && mini.version == 4;
+          assert
+            mini.disk == [
+              "/"
+              "/mnt/hdd"
+            ];
+          assert mini.url == "http://127.0.0.1:61208";
+          assert lib.hasSuffix
+            " 61208 https://${pi.reverseProxy.services.prometheus.host} ${miniSystem.monitoring.targetHost}:${toString miniSystem.monitoring.exporters.node.port}"
+            command;
+          assert !(pi.dashboard.services ? mac-mini);
+          test "dashboard-tests" [ pkgs.python3 ] ''
+            python3 - <<'PY'
+            import io
+            import json
+            import runpy
+            from unittest.mock import patch
+
+            snapshot = runpy.run_path("${../homelab/mini-stats.py}")["snapshot"]
+            rows = [{"metric": {}, "value": [0, "25"]}]
+            for name, value in [("load15", 1), ("memory_MemTotal_bytes", 8), ("memory_MemAvailable_bytes", 2)]:
+                rows.append({"metric": {"__name__": "node_" + name}, "value": [0, str(value)]})
+            for path in ["/", "/mnt/hdd"]:
+                for name, value in [("size", 100), ("avail", 50)]:
+                    metric = {"__name__": f"node_filesystem_{name}_bytes", "mountpoint": path}
+                    rows.append({"metric": metric, "value": [0, str(value)]})
+                response = io.StringIO(json.dumps({"data": {"result": rows}}))
+                with patch("urllib.request.urlopen", return_value=response):
+                    stats = snapshot("http://prometheus", "mini:9100")
+                assert stats["/api/4/cpu"]["total"] == 25
+                assert stats["/api/4/load"]["min15"] == 1
+                assert stats["/api/4/mem"]["percent"] == 75
+                disks = stats["/api/4/fs"]
+                assert [disk["mnt_point"] for disk in disks] == (["/"] if path == "/" else ["/", "/mnt/hdd"])
+                assert disks[-1]["percent"] == 50
+            rows = [row for row in rows if row["metric"].get("mountpoint") != "/"]
+            response = io.StringIO(json.dumps({"data": {"result": rows}}))
+            with patch("urllib.request.urlopen", return_value=response):
+                assert snapshot("http://prometheus", "mini:9100")["/api/4/fs"] == []
+            PY
+          '';
         monitoring-tests =
           let
             system = self.nixosConfigurations.Home-Server.config;
