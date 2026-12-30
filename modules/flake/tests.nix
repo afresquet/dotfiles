@@ -812,9 +812,13 @@
           in
           assert lib.elem "--operator=afresquet" laptop.services.tailscale.extraUpFlags;
           assert lib.elem "--operator=afresquet" laptop.services.tailscale.extraSetFlags;
+          assert laptop.services.tailscale.useRoutingFeatures == "client";
+          assert laptop.networking.firewall.checkReversePath == "loose";
           assert laptop.systemd.services.tailscaled-set.serviceConfig.RemainAfterExit;
           assert lib.elem "--operator=afresquet" desktop.services.tailscale.extraUpFlags;
           assert lib.elem "--operator=afresquet" desktop.services.tailscale.extraSetFlags;
+          assert desktop.services.tailscale.useRoutingFeatures == "client";
+          assert desktop.networking.firewall.checkReversePath == "loose";
           assert desktop.systemd.services.tailscaled-set.serviceConfig.RemainAfterExit;
           assert lib.elem "--operator=pi" pi.services.tailscale.extraUpFlags;
           assert lib.elem "--operator=pi" pi.services.tailscale.extraSetFlags;
@@ -823,12 +827,23 @@
           assert
             laptopHome.systemd.user.services.taildrop-receive.Install.WantedBy
             == [ "graphical-session.target" ];
+          assert
+            laptopHome.systemd.user.services.tailscale-systray.Install.WantedBy
+            == [ "graphical-session.target" ];
+          assert lib.hasSuffix "/bin/tailscale systray" (
+            builtins.head laptopHome.systemd.user.services.tailscale-systray.Service.ExecStart
+          );
           assert desktopHome.taildrop.openLinks && desktopHome.taildrop.notify;
           assert
             desktopHome.systemd.user.services.taildrop-receive.Install.WantedBy
             == [ "graphical-session.target" ];
+          assert
+            desktopHome.systemd.user.services.tailscale-systray.Install.WantedBy
+            == [ "graphical-session.target" ];
           assert !piHome.taildrop.openLinks && !piHome.taildrop.notify;
           assert piHome.systemd.user.services.taildrop-receive.Install.WantedBy == [ "default.target" ];
+          assert !(piHome.systemd.user.services ? tailscale-systray);
+          assert !(miniHome.systemd.user.services ? tailscale-systray);
           test "taildrop-tests" [ ] ''
             bash ${../../tests/taildrop.sh} ${../system/taildrop-receive.sh}
           '';

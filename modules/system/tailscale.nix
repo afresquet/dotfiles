@@ -119,4 +119,22 @@ in
         };
       };
     };
+
+  flake.modules.homeManager.tailscale-systray =
+    { lib, pkgs, ... }:
+    lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
+      systemd.user.services.tailscale-systray = {
+        Unit = {
+          Description = "Tailscale system tray";
+          PartOf = [ "graphical-session.target" ];
+          After = [ "graphical-session.target" ];
+        };
+        Service = {
+          ExecStart = "${lib.getExe pkgs.tailscale} systray";
+          Restart = "on-failure";
+          RestartSec = 5;
+        };
+        Install.WantedBy = [ "graphical-session.target" ];
+      };
+    };
 }

@@ -39,6 +39,8 @@ in
         notify = true;
       };
 
+      services.tailscale.useRoutingFeatures = "client";
+
       programs.hyprland = {
         enable = true;
         package = inputs.hyprland.packages.${pkgs.stdenv.hostPlatform.system}.hyprland;
@@ -140,6 +142,7 @@ in
         swaync
         swayosd
         tailscale
+        tailscale-systray
         telegram-desktop
         waybar
         wlogout
