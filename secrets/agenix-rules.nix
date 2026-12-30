@@ -12,6 +12,16 @@ let
   ];
 in
 {
+  # Only the source and recovery identity need a repository passphrase.
+  "borg-pi.age".publicKeys = [
+    keys.afresquet
+    keys.homeServerHost
+  ];
+  "borg-mini.age".publicKeys = miniRecipients;
+  "borg-dad.age".publicKeys = [
+    keys.afresquet
+    keys.dadServerHost
+  ];
   "tailscale-auth.age".publicKeys = [
     keys.afresquet
     keys.alvaroDesktopHost

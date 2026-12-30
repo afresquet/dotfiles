@@ -1,16 +1,15 @@
 { self, config, ... }:
 let
-  inherit (config.meta) keys;
+  inherit (config.meta) keys dadAddress;
   docker = "docker.dad.afresquet.com";
   assistant = "home-assistant.dad.afresquet.com";
-  tailnetAddress = "100.89.124.110";
 in
 {
   flake.modules.nixos.dad-web-dns = {
     imports = [ self.modules.nixos.pihole ];
 
     virtualisation.oci-containers.containers.pihole.environment.FTLCONF_misc_dnsmasq_lines =
-      "host-record=${docker},${assistant},${tailnetAddress}";
+      "host-record=${docker},${assistant},${dadAddress}";
   };
 
   flake.modules.nixos.dad-web =

@@ -11,6 +11,9 @@ for its shared home modules, overlays and Linux sandbox guest.
 | `Home-Server` (Raspberry Pi 5) | NixOS, aarch64 | `nixosConfigurations.Home-Server` | `homeConfigurations."pi@Home-Server"` |
 | `Dad-Server` | NixOS, x86_64 | `nixosConfigurations.Dad-Server` | None (system only) |
 | `Alvaros-Mac-mini` | Aurora NixOS, aarch64 | `nixosConfigurations.Alvaros-Mac-mini` | `homeConfigurations."afresquet@Alvaros-Mac-mini"` |
+
+[Server backups and recovery](modules/homelab/backups.md)
+
 ## Layout
 
 The flake is [dendritic](https://github.com/mightyiam/dendritic): every

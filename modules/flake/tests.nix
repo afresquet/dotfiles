@@ -39,6 +39,50 @@
     in
     {
       checks = {
+        backups-tests =
+          let
+            pi = self.nixosConfigurations.Home-Server.config;
+            dad = self.nixosConfigurations.Dad-Server.config;
+            hosts = [
+              dad
+              pi
+              miniSystem
+            ];
+            settings = host: host.services.borgmatic.settings;
+            routes = host: map (r: r.label) (settings host).repositories;
+            configFiles = lib.imap0 (i: host: json "borgmatic-${toString i}.yaml" (settings host)) hosts;
+            restricted =
+              host:
+              lib.elem 2222 host.networking.firewall.interfaces.tailscale0.allowedTCPPorts
+              && !(lib.elem 2222 host.networking.firewall.allowedTCPPorts)
+              && lib.all (
+                repo: !repo.allowSubRepos && repo.quota != null && lib.length repo.authorizedKeys == 1
+              ) (lib.attrValues host.services.borgbackup.repos);
+          in
+          assert lib.all restricted hosts;
+          assert routes dad == [ "mini" ];
+          assert
+            routes pi == [
+              "dad"
+              "mini"
+            ];
+          assert
+            routes miniSystem == [
+              "dad"
+              "pi"
+            ];
+          assert dad.services.borgbackup.repos.pi.quota == "20G";
+          assert dad.services.borgbackup.repos.mini.quota == "25G";
+          assert
+            miniSystem.services.borgbackup.repos.dad.authorizedKeys == [ config.meta.keys.dadServerHost ];
+          assert
+            miniSystem.systemd.services.borgbackup-repo-dad.unitConfig.RequiresMountsFor == [ "/mnt/hdd" ];
+          assert (settings dad).source_directories == [ "/var/lib/home-assistant" ];
+          assert miniSystem.services.gatus.settings.web.address == "127.0.0.1";
+          assert !miniSystem.services.gatus.openFirewall;
+          test "backups-tests" [ pkgs.borgmatic pkgs.borgbackup pkgs.jq pkgs.sqlite ] ''
+            bash ${../../tests/backups.sh} ${lib.concatStringsSep " " configFiles}
+          '';
         homekit-doorbell-tests =
           let
             dad = self.nixosConfigurations.Dad-Server.config;

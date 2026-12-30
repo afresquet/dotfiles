@@ -15,6 +15,8 @@ in
     modules = with self.modules.nixos; [
       apple-silicon
       server
+      backup-mini
+      gatus
       mac-mini
     ];
   };

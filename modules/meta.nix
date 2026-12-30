@@ -21,6 +21,12 @@ in
       description = "Pi Tailscale IPv4 address for the Mini’s source restrictions and Dad’s hosts file.";
     };
 
+    dadAddress = mkOption {
+      type = types.str;
+      default = "100.89.124.110";
+      description = "Dad-Server Tailscale IPv4 address.";
+    };
+
     macMiniAddress = mkOption {
       type = types.str;
       default = "100.112.167.16";

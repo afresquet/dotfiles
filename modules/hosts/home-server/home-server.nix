@@ -24,6 +24,7 @@ in
             inputs.nixos-raspberrypi.nixosModules.sd-image
             base
             server
+            backup-pi
             pihole
             caddy
             dashboard

@@ -44,6 +44,7 @@ in
           imports = with self.modules.nixos; [
             base
             server
+            backup-dad
             bootloader
             home-assistant
             dad-web
