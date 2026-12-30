@@ -27,7 +27,7 @@ and `flake.nix` only lists inputs.
   integration aspects of their own (`monitoring-server-telegram`).
 - `modules/roles/` groups shared aspects into `nixos.core` (all NixOS hosts),
   `nixos.base` (adds LAN discovery, Bluetooth and managed Tailscale),
-  `nixos.desktop`, `nixos.server` (the Pi's infrastructure),
+  `nixos.desktop`, `nixos.server` (shared headless server defaults),
   `homeManager.base` (every home, the Pi included),
   `homeManager.desktop` (every graphical home) and
   `homeManager.linux-desktop` (Hyprland).

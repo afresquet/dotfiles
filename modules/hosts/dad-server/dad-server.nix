@@ -43,11 +43,10 @@ in
         {
           imports = with self.modules.nixos; [
             base
-            overnight-upgrades
+            server
             bootloader
             home-assistant
             dad-web
-            monitoring-agent
             inputs.disko.nixosModules.disko
             ./hardware-configuration.nix
           ];
@@ -56,13 +55,10 @@ in
 
           # Dad-Server can't reach the tailnet resolver, so Loki needs a static host entry.
           networking.hosts.${macMiniAddress} = [ "alvaros-mac-mini.${tailnet}" ];
-          monitoring = {
-            serverHost = "alvaros-mac-mini.${tailnet}";
-            alerts.dad-home-assistant = {
-              title = "Dad's Home Assistant is down";
-              expr = ''systemd_unit_state{instance="${config.monitoring.targetHost}:${toString config.monitoring.exporters.systemd.port}", name="podman-home-assistant.service", state="active"} == 0'';
-              description = "The Home Assistant container isn't running on Dad-Server. Check `journalctl -u podman-home-assistant` there.";
-            };
+          monitoring.alerts.dad-home-assistant = {
+            title = "Dad's Home Assistant is down";
+            expr = ''systemd_unit_state{instance="${config.monitoring.targetHost}:${toString config.monitoring.exporters.systemd.port}", name="podman-home-assistant.service", state="active"} == 0'';
+            description = "The Home Assistant container isn't running on Dad-Server. Check `journalctl -u podman-home-assistant` there.";
           };
 
           home-assistant-container = {

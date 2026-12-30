@@ -136,6 +136,23 @@
           assert lib.all (
             urls: lib.elem "https://cache.nixos.org" urls && !(lib.any (lib.hasInfix "attic.") urls)
           ) (builtins.attrValues hosts);
+          assert lib.all
+            (
+              host:
+              let
+                settings = self.nixosConfigurations.${host}.config.nix.settings;
+              in
+              !(lib.elem "https://nixos-raspberrypi.cachix.org" (
+                (settings.substituters or [ ]) ++ (settings.extra-substituters or [ ])
+              ))
+              && !(lib.any (lib.hasPrefix "nixos-raspberrypi.cachix.org-1:") (
+                (settings.trusted-public-keys or [ ]) ++ (settings.extra-trusted-public-keys or [ ])
+              ))
+            )
+            [
+              "Alvaro-Desktop"
+              "Alvaro-Laptop"
+            ];
           test "ci-caches-tests" [ pkgs.jq ] ''
             nix() {
               case "$3" in
@@ -608,8 +625,8 @@
           assert lib.elem "https://attic.${config.meta.domain}/fhs" mini.nix.settings.extra-substituters;
           assert lib.any (lib.hasPrefix "fhs:") mini.nix.settings.extra-trusted-public-keys;
           assert mini.nix.settings.secret-key-files == [ "/etc/nix/signing-key.sec" ];
-          assert !(lib.elem "https://nixos-raspberrypi.cachix.org" (caches mini.nix.settings));
-          assert !(lib.any (lib.hasPrefix "nixos-raspberrypi.cachix.org-1:") (trusted mini.nix.settings));
+          assert lib.elem "https://nixos-raspberrypi.cachix.org" (caches mini.nix.settings);
+          assert lib.any (lib.hasPrefix "nixos-raspberrypi.cachix.org-1:") (trusted mini.nix.settings);
           assert lib.elem "alvaros-mac-mini-1:giqVho0+L/l5+xMGZSyys7ntJxXAD+ga/zH/kELChBY=" (
             trusted pi.nix.settings
           );
@@ -623,11 +640,19 @@
               host:
               lib.elem "https://afresquet-dotfiles.cachix.org" (caches host.nix.settings)
               && lib.any (lib.hasPrefix "afresquet-dotfiles.cachix.org-1:") (trusted host.nix.settings)
+              && host.services.tailscale.enable
+              && host.services.tailscale.openFirewall
+              && host.services.prometheus.exporters.node.enable
+              && host.services.alloy.enable
             )
             [
               mini
               pi
+              dad
             ];
+          assert pi.monitoring.serverHost == "alvaros-mac-mini.${config.meta.tailnet}";
+          assert dad.monitoring.serverHost == "alvaros-mac-mini.${config.meta.tailnet}";
+          assert mini.monitoring.serverHost == "127.0.0.1";
           assert mini.aurora.desktop == "minimal" && !mini.aurora.firstboot.passwordHooks;
           assert mini.fileSystems."/".fsType == "btrfs";
           assert mini.fileSystems."/boot/efi".fsType == "vfat";

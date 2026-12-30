@@ -258,13 +258,13 @@ which publishes a module for each platform it touches through flake-parts'
 | `nixos.core` | allowed-unfree, primary-user, auto-upgrade, nh, nix-settings, locale, network, nushell, rex, ssh and the additions overlay | every NixOS host |
 | `nixos.base` | core, cachix, avahi, bluetooth, tailscale and the modifications overlay | desktops, Pi and Dad’s server |
 | `nixos.desktop` | `base`, GUI programs, gaming, audio, SDDM, Hyprland, ... | desktop, laptop |
-| `nixos.server` | `base`, pihole, caddy, dashboard, monitoring | the Pi (its apps are listed in its host file) |
+| `nixos.server` | `core`, cachix, overnight-upgrades, monitoring-agent, tailscale-client | Pi, Mac mini, Dad’s server |
 | `homeManager.base` | terminal tooling, shells, dotfiles-sync | every home, the Pi included |
 | `homeManager.desktop` | `base`, Stylix, alacritty, kitty, insomnia | every graphical home |
 | `homeManager.linux-desktop` | `desktop`, Hyprland and its programs, auto-upgrade | desktop, laptop |
 
-The Mini combines `apple-silicon`, `core` and `mac-mini` in that order to
-preserve package and cache precedence. Its `tailscale-client` aspect sets
+The Mini combines `apple-silicon`, `server` and `mac-mini` in that order to
+preserve package and cache precedence. Its `tailscale-client` aspect (via `server`) sets
 the operator and leaves enrollment and Tailscale SSH to the operator.
 
 ### Hosts
@@ -329,7 +329,7 @@ monitoring aspect itself: that one runs the node exporter, Alloy
 and the firewall holes, and imports caddy and dashboard. A service's metrics
 are part of the service: it always runs its exporter and declares its
 `monitoring.exporters` / `monitoring.dashboards` entries, unconditionally,
-like its vhost; the monitoring aspect (in the `server` role) and the Mac
+like its vhost; the `monitoring` aspect (on the Pi) and the Mac
 mini consume them. The Mac mini builds its Prometheus and Grafana
 provisioning from the Pi's evaluated options, so a new exporter or dashboard
 is a one-file change on the Pi side. A dashboard is either a `json` path (a
@@ -351,7 +351,7 @@ qualified (`docker.io/...`).
 The Pi imports `nixos.monitoring` and the Mini imports
 `nixos.monitoring-server-telegram` from `modules/homelab/monitoring/`.
 The server aspect uses `piConfig` and provides Prometheus, Grafana and
-Loki. The Pi and Dad's server share `monitoring-agent` for exporters,
+Loki. All servers share `monitoring-agent` (via `nixos.server`) for exporters,
 log shipping and alerts. `options.nix` declares the shared monitoring
 options. Service dashboards live under `dashboards/`.
 

@@ -14,19 +14,15 @@ in
     inherit system;
     modules = with self.modules.nixos; [
       apple-silicon
-      core
-      overnight-upgrades
+      server
       mac-mini
     ];
   };
 
   flake.modules.nixos.mac-mini = { lib, config, ... }: {
     imports = with self.modules.nixos; [
-      tailscale-client
-      cachix
       fhs-cache
       monitoring-server-telegram
-      monitoring-agent
       media-backend
       git-server
       bazarr-whisper
@@ -40,7 +36,14 @@ in
       github-agent
     ];
 
-    nix.settings.secret-key-files = [ "/etc/nix/signing-key.sec" ];
+    nix.settings = {
+      secret-key-files = [ "/etc/nix/signing-key.sec" ];
+      # The Mini builds Home-Server closures, including the Pi kernel.
+      extra-substituters = lib.mkAfter [ "https://nixos-raspberrypi.cachix.org" ];
+      extra-trusted-public-keys = lib.mkAfter [
+        "nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI="
+      ];
+    };
 
     # iets fetches missing inputs directly, outside the agent's HTTP proxy.
     # Match boot-m1n1's priority so both lists survive the merge.

@@ -22,10 +22,14 @@ in
           imports = with self.modules.nixos; [
             inputs.nixos-raspberrypi.nixosModules.raspberry-pi-5.base
             inputs.nixos-raspberrypi.nixosModules.sd-image
+            base
             server
+            pihole
+            caddy
+            dashboard
+            monitoring
             dad-web-dns
             media-proxy
-            overnight-upgrades
             home-assistant-proxy
             furbo
             zigbee
@@ -44,7 +48,6 @@ in
           ];
 
           agentTelegram.secretFile = ../../../secrets/agent-telegram-home-server.age;
-          monitoring.serverHost = "alvaros-mac-mini.${tailnet}";
 
           home-assistant-container.packages = {
             christmas_tree = ./home-assistant/christmas-tree.yaml;
