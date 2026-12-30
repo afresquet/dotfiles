@@ -106,8 +106,8 @@ Keep downloads and media on the same filesystem for hardlink imports.
 
 The Pi terminates TLS and runs Homepage. It proxies the Mini's media and
 Attic hostnames over Tailscale to a Caddy listener restricted to the Pi.
-Existing Git SSH, Navidrome and Jellyfin clients can keep the Pi's address.
-For direct LAN streaming use the Mini on ports 4533 and 8096.
+Git clients use `ssh://alvaros-mac-mini:23231` over Tailscale. For direct
+LAN streaming, use the Mini's IP on port 4533 for Navidrome or 8096 for Jellyfin.
 
 The Pi runs Prometheus, Loki and [Grafana](modules/hosts/home-server/README.md#grafana).
 Caddy serves Prometheus and Grafana over HTTPS. Alloy sends logs to Loki

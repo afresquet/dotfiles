@@ -419,7 +419,7 @@ apps' own.
 | Sonarr     | `https://sonarr.home.afresquet.com/`       |
 | Radarr     | `https://radarr.home.afresquet.com/`       |
 | Prowlarr   | `https://prowlarr.home.afresquet.com/`     |
-| Jellyfin   | `https://jellyfin.home.afresquet.com/` (or `http://<lan-ip>:8096/` for TVs and phones on the LAN) |
+| Jellyfin   | `https://jellyfin.home.afresquet.com/` (or `http://<Mini's LAN IP>:8096/` for TVs and phones on the LAN) |
 | Jellyseerr | `https://jellyseerr.home.afresquet.com/`   |
 
 The *arr apps log in as `afresquet` with `arr-password`. A setup unit that
@@ -515,10 +515,9 @@ home, without Tailscale: `http://<Pi's LAN IP>:8095`. Set up in
 its UI, once:
 
 1. Create the admin account on first visit.
-2. Settings → Providers → add **OpenSubsonic**: URL `http://127.0.0.1`, port
+2. Settings → Providers → add **OpenSubsonic**: URL `http://alvaros-mac-mini`, port
    `4533`, your Navidrome login. Add the **Subsonic Scrobble** plugin too, so
    plays reach Navidrome and from there Aurral's recommendations.
-   The Pi forwards that loopback port to the Mini.
 3. Settings → Providers → add **AirPlay** and **Sonos**; the speakers show up
    on their own (mDNS).
 4. In Home Assistant: Settings → Devices & services → add **Music
@@ -650,7 +649,9 @@ declarative:
   stays the same** (it's per-key, not per-server) — so `qbittorrent.nix`'s
   hardcoded `InterfaceAddress` doesn't need updating unless you rotate keys.
 
-## Git server snapshots
+## Git server
+
+Use `ssh://alvaros-mac-mini:23231/<repo>` for Git remotes over Tailscale.
 
 The Mini's daily `git-server-backup` timer briefly stops Soft Serve while it copies
 the repositories and database to `/mnt/hdd/backups/git-server`. It restarts

@@ -31,20 +31,9 @@ in
   };
 
   flake.modules.nixos.media-proxy =
-    {
-      lib,
-      config,
-      pkgs,
-      ...
-    }:
+    { lib, config, ... }:
     let
       mini = self.nixosConfigurations.Alvaros-Mac-mini.config;
-      # Keep existing SSH remotes, LAN clients and Music Assistant's loopback URL.
-      forwards = {
-        git-forward = mini.gitServer.port;
-        navidrome-forward = mini.nixflix.navidrome.settings.Port;
-        jellyfin-forward = mini.nixflix.jellyfin.network.internalHttpPort;
-      };
     in
     {
       imports = [ self.modules.nixos.dashboard ];
@@ -71,23 +60,5 @@ in
               };
         }
       ) mini.dashboard.services;
-
-      networking.firewall = {
-        interfaces.tailscale0.allowedTCPPorts = [ forwards.git-forward ];
-        allowedTCPPorts = [
-          forwards.navidrome-forward
-          forwards.jellyfin-forward
-        ];
-      };
-      systemd.sockets = lib.mapAttrs (_: p: {
-        wantedBy = [ "sockets.target" ];
-        socketConfig.ListenStream = toString p;
-      }) forwards;
-      systemd.services = lib.mapAttrs (_: p: {
-        serviceConfig = {
-          ExecStart = "${pkgs.systemd}/lib/systemd/systemd-socket-proxyd ${macMiniAddress}:${toString p}";
-          DynamicUser = true;
-        };
-      }) forwards;
     };
 }

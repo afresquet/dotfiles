@@ -307,6 +307,9 @@
           let
             inherit (miniSystem) fileSystems;
             pi = self.nixosConfigurations.Home-Server.config;
+            piFirewall = pi.networking.firewall;
+            miniFirewall = miniSystem.networking.firewall;
+            git = miniSystem.services.soft-serve.settings;
             inherit (miniSystem.systemd) services;
             jobs = lib.listToAttrs (
               map (job: lib.nameValuePair job.job_name job.static_configs) monitoring.scrapeConfig.scrape_configs
@@ -375,8 +378,30 @@
           ];
           assert pi.services.homepage-dashboard.enable && !miniSystem.services.homepage-dashboard.enable;
           assert pi.dashboard.services.qbittorrent.widget.url == "https://torrent.${config.meta.domain}";
-          assert pi.systemd.sockets.git-forward.socketConfig.ListenStream == "23231";
-          assert pi.systemd.sockets.navidrome-forward.socketConfig.ListenStream == "4533";
+          assert lib.all (name: !(pi.systemd.sockets ? ${name}) && !(pi.systemd.services ? ${name})) [
+            "git-forward"
+            "navidrome-forward"
+            "jellyfin-forward"
+          ];
+          assert lib.all
+            (
+              port:
+              !(lib.elem port piFirewall.allowedTCPPorts)
+              && !(lib.elem port piFirewall.interfaces.tailscale0.allowedTCPPorts)
+            )
+            [
+              23231
+              4533
+              8096
+            ];
+          assert git.name == miniSystem.networking.hostName;
+          assert git.ssh.public_url == "ssh://alvaros-mac-mini:23231" && git.ssh.listen_addr == ":23231";
+          assert lib.elem 23231 miniFirewall.interfaces.tailscale0.allowedTCPPorts;
+          assert !(lib.elem 23231 miniFirewall.allowedTCPPorts);
+          assert lib.all (port: lib.elem port miniFirewall.allowedTCPPorts) [
+            4533
+            8096
+          ];
           assert lib.all
             (name: pi.reverseProxy.services.${name}.upstream == "${config.meta.macMiniAddress}:18081")
             [
