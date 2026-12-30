@@ -22,6 +22,7 @@ in
             desktop
             openlogi
             inputs.nixos-hardware.nixosModules.framework-13-7040-amd
+            inputs.disko.nixosModules.disko
             ./hardware-configuration.nix
           ];
 
@@ -34,9 +35,47 @@ in
             rexPhone
           ];
 
+          disko.devices.disk.system = {
+            type = "disk";
+            device = "/dev/disk/by-id/nvme-Patriot_M.2_P300_256GB_P300MDCB260810007620_1";
+            content = {
+              type = "gpt";
+              partitions = {
+                ESP = {
+                  priority = 1;
+                  uuid = "e4baf373-3337-48ba-8609-56f75c56d2c3";
+                  size = "512M";
+                  type = "EF00";
+                  content = {
+                    type = "filesystem";
+                    format = "vfat";
+                    mountpoint = "/boot";
+                  };
+                };
+                swap = {
+                  priority = 2;
+                  uuid = "b8abe1c7-d20b-4f9f-9700-aa577f900b34";
+                  size = "34G";
+                  type = "8200";
+                  content.type = "swap";
+                };
+                root = {
+                  priority = 3;
+                  uuid = "87a4f371-13b7-4765-bc39-4acae5a8e074";
+                  size = "100%";
+                  content = {
+                    type = "filesystem";
+                    format = "ext4";
+                    mountpoint = "/";
+                  };
+                };
+              };
+            };
+          };
+
           # This laptop only supports s2idle. Hibernate on battery to limit standby
           # drain and use a fixed resume device so recovery doesn't depend on EFI variables.
-          boot.resumeDevice = "/dev/disk/by-uuid/f4255621-4c0b-46d2-9c61-137acab7266b";
+          boot.resumeDevice = (lib.head config.swapDevices).device;
           services.logind.settings.Login = {
             HandleLidSwitch = "suspend-then-hibernate";
             HandleLidSwitchExternalPower = "suspend";

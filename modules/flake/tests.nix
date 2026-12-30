@@ -208,6 +208,23 @@
           assert pi.security.acme.certs.${domain}.domain == "*.${domain}";
           assert pi.security.acme.certs.${domain}.dnsProvider == "cloudflare";
           test "jellyfin-https-tests" [ ] "true";
+        laptop-storage-tests =
+          let
+            laptop = self.nixosConfigurations.Alvaro-Laptop.config;
+            inherit (laptop.disko.devices) disk;
+            inherit (disk.system.content) partitions;
+            swap = "/dev/disk/by-partuuid/b8abe1c7-d20b-4f9f-9700-aa577f900b34";
+          in
+          assert lib.attrNames disk == [ "system" ];
+          assert disk.system.device == "/dev/disk/by-id/nvme-Patriot_M.2_P300_256GB_P300MDCB260810007620_1";
+          assert partitions.ESP.size == "512M" && partitions.ESP.type == "EF00";
+          assert partitions.swap.size == "34G" && partitions.swap.type == "8200";
+          assert partitions.root.size == "100%";
+          assert laptop.fileSystems."/boot".fsType == "vfat";
+          assert laptop.fileSystems."/".fsType == "ext4";
+          assert map (entry: entry.device) laptop.swapDevices == [ swap ];
+          assert laptop.boot.resumeDevice == swap;
+          json "laptop-storage-tests" (lib.mapAttrs (_: fs: fs.device) laptop.fileSystems);
         desktop-storage-tests =
           let
             desktop = self.nixosConfigurations.Alvaro-Desktop.config;
