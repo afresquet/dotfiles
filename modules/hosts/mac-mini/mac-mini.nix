@@ -144,11 +144,13 @@ in
     };
     users.users = {
       atticd.uid = 984;
-      aurral = lib.mkForce { uid = 710; };
-      qbittorrent = lib.mkForce { uid = 711; };
+      # Match nixflix's mkForce (50) on each user attrset so its group and
+      # isSystemUser survive, overriding only uid with priority 49.
+      aurral = lib.mkForce { uid = lib.mkOverride 49 710; };
+      qbittorrent = lib.mkForce { uid = lib.mkOverride 49 711; };
       bazarr.uid = 712;
-      navidrome = lib.mkForce { uid = 987; };
-      slskd = lib.mkForce { uid = 401; };
+      navidrome = lib.mkForce { uid = lib.mkOverride 49 987; };
+      slskd = lib.mkForce { uid = lib.mkOverride 49 401; };
 
       ${config.system.primaryUser} = {
         isNormalUser = true;
