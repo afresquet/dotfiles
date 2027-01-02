@@ -361,6 +361,12 @@
             layout = miniSystem.aurora.imageLayout;
             inherit (miniSystem) zramSwap;
             devices = lib.mapAttrs (_: fs: fs.device) fileSystems;
+            pinnedMediaUsers = {
+              aurral = 710;
+              qbittorrent = 711;
+              navidrome = 987;
+              slskd = 401;
+            };
           in
           assert zramSwap.enable && zramSwap.algorithm == "zstd" && zramSwap.memoryPercent == 50;
           assert lib.any (
@@ -379,7 +385,13 @@
           assert fileSystems."/mnt/hdd".fsType == "ext4" && lib.elem "nofail" fileSystems."/mnt/hdd".options;
           assert miniSystem.users.groups.media.gid == 169;
           assert miniSystem.users.groups.atticd.gid == 975 && miniSystem.users.users.atticd.uid == 984;
-          assert miniSystem.users.users.qbittorrent.uid == 711 && miniSystem.users.users.aurral.uid == 710;
+          assert lib.all (
+            name:
+            let
+              user = miniSystem.users.users.${name};
+            in
+            user.uid == pinnedMediaUsers.${name} && user.group == "media" && user.isSystemUser
+          ) (lib.attrNames pinnedMediaUsers);
           assert lib.hasInfix "remote_ip 100.85.40.30"
             miniSystem.services.caddy.virtualHosts."http://torrent.${config.meta.domain}:18081".extraConfig;
           assert lib.all (name: services ? ${name} && !(pi.systemd.services ? ${name})) [
